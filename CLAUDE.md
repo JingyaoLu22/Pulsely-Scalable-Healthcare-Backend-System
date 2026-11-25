@@ -50,8 +50,11 @@ final app quickly.
 - Keep intentionally naive implementations when they teach (e.g. v0 has no
   audit trail and double-bookable slots until the chapters that fix them).
 - **Synthetic data only.** No real patient data, ever. Fake names, fake MRNs.
-- **Never commit secrets.** Lab credentials are the book's public dev ones
-  (`pulsely` / `devpassword`) and live only in local compose files / `.env.example`.
+- **Never commit secrets.** The only credentials in the repo are the book's
+  public Appendix A lab ones (`pulsely` / `devpassword`) for containers bound to
+  `127.0.0.1`; they may appear in lab compose files, `.env.example`, lab scripts,
+  test defaults and docs. Nothing else credential-like (keys, tokens, real
+  passwords, generated certs) is ever committed.
 - Do not create real cloud resources (AWS etc.) or call paid APIs without the
   user's explicit authorization. Prepare IaC/config locally and validate offline.
 - Do not run destructive operations outside this repo.

@@ -5,6 +5,8 @@ import type http from 'node:http';
 import { createLoopLagMonitor } from '../../src/v1/loop-lag.js';
 import { createProcessPool, createWorkerPool, type OffloadPool } from '../../src/v1/offload.js';
 import { rankPanelChunked, rankPanelSync } from '../../src/v1/panel.js';
+import { createCpuPool, type CpuPool } from '../../src/v1/piscina-pool.js';
+import { analyzeBundle } from '../../src/v1/tasks.js';
 import { createV1Server } from '../../src/v1/server.js';
 import { createStore } from '../../src/v0/store.js';
 
@@ -13,10 +15,12 @@ let server: http.Server;
 let base: string;
 let worker: OffloadPool;
 let proc: OffloadPool;
+let cpu: CpuPool;
 
 beforeAll(async () => {
   worker = createWorkerPool(rankPanelSync, 2);
   proc = createProcessPool(rankPanelSync, 2);
+  cpu = createCpuPool({ rankPanelSync, analyzeBundle }, { maxThreads: 2, maxQueue: 16 });
   server = createV1Server({
     store: createStore(),
     lifecycle: { isReady: () => true },
@@ -24,8 +28,12 @@ beforeAll(async () => {
     lag: createLoopLagMonitor(10),
     panelIterations: ITERATIONS,
     defaultPanelMode: 'worker',
-    pools: { worker: () => worker, process: () => proc },
+    pools: { cpu: () => cpu, process: () => proc },
     maxBodyBytes: 1024 * 1024,
+    exportMaxRows: 1000,
+    exportTimeCapMs: 5000,
+    fhirMaxBodyBytes: 8 * 1024 * 1024,
+    chartCacheEntries: 100,
     trustedProxies: [],
     labRoutes: true,
     pbkdf2Iterations: 1000,
@@ -41,7 +49,7 @@ beforeAll(async () => {
 afterAll(async () => {
   server.closeAllConnections();
   await new Promise((r) => server.close(r));
-  await Promise.all([worker.close(), proc.close()]);
+  await Promise.all([worker.close(), proc.close(), cpu.close()]);
 });
 
 describe('Pulsely v1 on node:http: the Ch 7 endpoints', () => {

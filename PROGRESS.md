@@ -5,10 +5,10 @@
 
 ## Current state
 
-- **Current chapter:** Ch 8 (next)
-- **Last verified checkpoint:** `chapter-07`
-- **Pulsely stage:** **v1 begun** (`src/v1/`, node:http: /panel with block/chunk/worker/process, /patient/:id, /metrics loop lag; delegates all v0 routes to v0's createApp). v0 complete: raw `node:net` server, hand-parsed HTTP/1.1, in-memory store, three-meter stats, readiness-flip drain, TCP backpressure, TLS on the internal hop; behind an Envoy edge (TLS 1.3, h2/h3, L7 round-robin, active readiness checks, re-encryption)
-- **Lab services required right now:** Docker (Linux lab containers for OS-level experiments: `labs/ch03/Dockerfile`, `labs/ch04/Dockerfile` with JDK 25 + Node 26)
+- **Current chapter:** Ch 9 (next)
+- **Last verified checkpoint:** `chapter-08`
+- **Pulsely stage:** **v1 hardened** (`src/v1/`, node:http: streaming audited `/exports/encounters` from a pg cursor with row/time/concurrency caps; AsyncLocalStorage request context; bounded LRU chart cache; piscina CPU pool with zero-copy FHIR bundle hand-off; graceful-shutdown state machine per ADR-008; /panel, /patient/:id, /metrics; delegates all v0 routes to v0's createApp). v0 complete: raw `node:net` server, hand-parsed HTTP/1.1, in-memory store, three-meter stats, readiness-flip drain, TCP backpressure, TLS on the internal hop; behind an Envoy edge (TLS 1.3, h2/h3, L7 round-robin, active readiness checks, re-encryption)
+- **Lab services required right now:** Docker (Linux lab containers for OS-level experiments: `labs/ch03/Dockerfile`, `labs/ch04/Dockerfile` with JDK 25 + Node 26); **lab Postgres** (`infrastructure/lab/compose.yaml`, `127.0.0.1:5433`, seeded by `db/lab/ch08_*.sql`; the host's 5432 is the user's Postgres.app, leave it alone)
 
 ## Chapter status
 
@@ -22,7 +22,7 @@
 | 05 | Networking I: IP, TCP/UDP, DNS | ✅ done | `chapter-05` | 45/45 vitest; pcaps annotated (handshake, FIN, TIME_WAIT side); mock DNS hierarchy (86/21/1 ms cold/delegated/cached); /22 math verified; backpressure 370 MB vs 66 MB, v0 247 MB → 69 MB | v0 now honours write()===false |
 | 06 | Networking II: TLS, HTTP, Proxies | ✅ done | `chapter-06` | 57/57 vitest; edge verified (redirect, h2/h3, RR, XFF, 0 plaintext on internal hop); rolling deploy 1.14 M req / 0 errors; TLS 1.3 1 RTT vs 1.2 2 RTT; HOL 2% loss h1.1 1.3 s / h2 9.0 s / h3 0.66 s; cache leak reproduced and closed | ADR-006 (amends ADR-002) |
 | 07 | Node Event Loop & libuv | ✅ done | `chapter-07` | 70/70 vitest (incl. black-box blast-radius); ordering 200× (top-level flip 12.5%); /healthz p50 3.6 ms → 1.5 s under /panel load; fixes: chunk 4.9 rps, worker 18.3, process 18.0; pool 4→8: p50 182→131 ms | v1 on node:http; lag metric corrected for resolution |
-| 08 | Streams, Memory, Workers, Shutdown | pending | | | |
+| 08 | Streams, Memory, Workers, Shutdown | ✅ done | `chapter-08` | 82/82 vitest (3×); 5M-row export flat at 85–87 MB RSS for 157 s in a 512 MB container, naive OOM exit 133 (V8) / 137 (kernel); SIGTERM under 16 concurrent exports: 0 dropped, `drained N request(s) in M ms`, every export audited; Map leak +14.5 MB/3k req → LRU flat; Buffer leak in external only; transfer: loop p99 208 → 4.3 ms, chart p99 309 → 21 ms, clone trap 622 ms | ADR-008; Postgres borrowed on credit; 2 shutdown bugs found + regression-tested |
 | 09 | TypeScript & JVM Contrast | pending | | | |
 | 10 | APIs as Contracts: REST | pending | | | |
 | 11 | Versioning, Pagination, Validation, Rate Limiting | pending | | | |
@@ -68,7 +68,8 @@ npm test                 # all tests
 npm run typecheck
 npm run start:v0         # Pulsely v0 on 0.0.0.0:3000 (env: PORT, HOST, PULSELY_*_TIMEOUT_MS, PULSELY_MAX_BODY_BYTES, PULSELY_QUIET=1,
                          #   PULSELY_GRACEFUL=0, PULSELY_DRAIN_TIMEOUT_MS, PULSELY_STATS_INTERVAL_MS; kill -USR2 <pid> for stats)
-npm run start:v1         # Pulsely v1 on 0.0.0.0:3100 (node:http; PULSELY_PANEL_MODE, PULSELY_PANEL_ITERATIONS, UV_THREADPOOL_SIZE)
+npm run start:v1         # Pulsely v1 on 0.0.0.0:3100 (node:http; env list at the top of src/v1/main.ts)
+DATABASE_URL=postgres://pulsely:devpassword@127.0.0.1:5433/pulsely npm run start:v1   # + /exports/encounters
 npm run build            # plain JS in dist/ (runs on bare node, e.g. in the Linux lab container)
 node dist/labs/tools/loadgen.js <hold|load|upload|stream> ...   # raw-socket load generator
 curl -s localhost:3000/patients/p-1001
@@ -84,21 +85,32 @@ curl --cacert infrastructure/edge/certs/out/ca.pem --resolve api.pulsely.local:8
 docker compose -f infrastructure/edge/compose.yaml down
 ```
 
+The lab Postgres (Ch 8, Appendix A credentials, local only):
+
+```bash
+docker compose -f infrastructure/lab/compose.yaml up -d
+PGPASSWORD=devpassword psql -h 127.0.0.1 -p 5433 -U pulsely -d pulsely -f db/lab/ch08_schema.sql -f db/lab/ch08_seed.sql
+curl -H 'Cookie: pulsely_session=sess-okafor' localhost:3100/exports/encounters | wc -l     # 20000
+```
+
 Chapter labs live in `labs/chNN/` (see each chapter doc for commands).
 
 ## Open issues / known limitations (carried forward)
 
 Deliberate v0 limitations, each with the chapter that resolves it:
-- ~~No TLS~~ edge + re-encrypted hop in Ch 6 (ADR-006). Graceful drain + readiness flip are previews; full policy + ADR-008 → Ch 8. No mTLS on the internal hop → Ch 32.
+- ~~No TLS~~ edge + re-encrypted hop in Ch 6 (ADR-006). ~~Graceful drain previews~~ full policy + ADR-008 in Ch 8 (v1); its platform wiring (`preStop`, probes, `terminationGracePeriodSeconds ≥ 45 s`) → Ch 36. No mTLS on the internal hop → Ch 32.
 - The edge is a single Envoy (SPOF) → redundant edge / managed LB in Ch 29/37. Lab certs are a local CA, no ACME → Ch 37/38.
 - `/patients/:id/chart` uses a lab session STUB (not auth) → Ch 13/14/32.
 - In-memory state diverges across instances (demonstrated in Ch 6 through the edge) → fixed in Part IV.
 - No authN/authZ/audit/tenancy → Ch 13/14, 32, 34. Vital field types unchecked → Ch 9.
 - Ad-hoc `{error}` bodies → Ch 10 (problem+json). `Transfer-Encoding: chunked` → 501 until Ch 7 (`node:http`).
 - ~~Output backpressure ignored~~ fixed in Ch 5. No max-connections cap (fd limit is the cap; fd watchdog warns at 80%) → Ch 4/29.
-- Bodies buffered whole with `Buffer.concat` per chunk (O(n²), garbage amplification) → streaming in Ch 8.
-- v1's offload pools are minimal (unbounded queue, no task timeouts) → piscina in Ch 8; load shedding Ch 30/33.
-- The Ch 6 edge still routes to v0, not v1 → move v1 behind the edge with the full shutdown policy (Ch 8).
+- v0 bodies are buffered with `Buffer.concat` per chunk (O(n²)); kept as the Part I artifact. v1 collects chunks once and streams exports (Ch 8).
+- ~~v1's offload pools are minimal~~ piscina (bounded queue) in Ch 8; task timeouts / load shedding → Ch 30/33.
+- The Ch 6 edge still routes to v0, not v1: v1 has no TLS listener (ADR-006 requires re-encryption) → switch the edge to the Express service in Ch 13.
+- Export audit is best-effort (logged, not retried) → outbox, Ch 34. Exports > 1M rows / 25 s are refused/truncated → async jobs, Ch 26. Export concurrency cap is per process → Ch 11/21.
+- ADR-008 assumes `Idempotency-Key` on non-idempotent writes (`POST /claims`) → Ch 10, semantics Ch 25.
+- `SIGUSR2` heap snapshots are always enabled (owner-only files, outside the repo) → gate in Ch 31/34.
 
 ## ADR index
 
@@ -106,6 +118,7 @@ Deliberate v0 limitations, each with the chapter that resolves it:
 |-----|-------|---------|--------|
 | [ADR-002](docs/adr/ADR-002-terminate-tls-at-reverse-proxy.md) | Terminate TLS at a reverse proxy | 2 | Accepted, amended by ADR-006 |
 | [ADR-006](docs/adr/ADR-006-edge-tls-termination-with-re-encryption.md) | Edge TLS termination with re-encryption to upstream | 6 | Accepted (implemented) |
+| [ADR-008](docs/adr/ADR-008-graceful-shutdown-and-connection-draining.md) | Graceful-shutdown & connection-draining policy | 8 | Accepted (process side implemented + validated; platform wiring Ch 36) |
 
 ## Session log
 
@@ -113,3 +126,8 @@ Deliberate v0 limitations, each with the chapter that resolves it:
   Extracted the Markdown into `references/handbook/`. Read the TOC, intro,
   Ch 0, the Pulsely brief, Appendix A, and every chapter's exercises section.
   Wrote `CLAUDE.md`, `ROADMAP.md`, and `PROGRESS.md`.
+- **2026-11-25 (Ch 8):** Lab Postgres added (Appendix A creds, `127.0.0.1:5433`;
+  Postgres borrowed on credit). The Ex 2 hammer found two shutdown bugs
+  (listener order crash; audit row lost on forced kill), both fixed with
+  regression tests. Decision: the edge stays on v0 until the Ch 13 Express
+  service. Heap snapshots are kept out of the repo.

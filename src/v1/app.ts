@@ -7,6 +7,12 @@
  *   GET /patient/:id                              chart read from disk (async fs → libuv pool)
  *   GET /metrics                                  loop lag p50/p99/max since the last scrape, + process meters
  *   GET /lab/pbkdf2                               lab-only (PULSELY_LAB_ROUTES=1): async crypto on the libuv pool
+ * Added in Ch 8:
+ *   GET  /exports/encounters                      streamed NDJSON(+gzip) from a pg cursor (needs a DB + lab session)
+ *   GET  /lab/exports/encounters/naive            lab-only: the buffer-everything version (OOM demo)
+ *   POST /fhir/bundles/analyze?mode=main|clone|transfer   offload drill (piscina, transferList)
+ *   every request runs inside an AsyncLocalStorage context (request id, actor)
+ *   /panel?mode=worker now uses the bounded piscina pool
  * Everything else (/healthz, /readyz, /patients/..., vitals, chart, documents,
  * formulary) is DELEGATED to v0's createApp. Same domain logic, new transport.
  * node:http now owns framing, keep-alive, pipelining order, chunked bodies
@@ -20,9 +26,16 @@ import { createApp as createV0App, type AppLifecycle, type AppOptions } from '..
 import { resolveClient } from '../v0/forwarded.js';
 import type { HttpResponse, ParsedRequest } from '../v0/http1.js';
 import type { Store } from '../v0/store.js';
+import type pg from 'pg';
+import { sessionFromCookie } from '../v0/lab-sessions.js';
+import { contextLine, currentContext, runWithContext } from './context.js';
+import { naiveEncounterExport, streamEncounterExport } from './exports.js';
+import { analyzeFhirBundle, FHIR_MODES, type FhirMode } from './fhir.js';
 import type { LoopLagMonitor } from './loop-lag.js';
+import { LruCache } from './lru.js';
 import type { OffloadPool } from './offload.js';
 import { rankPanelChunked, rankPanelSync } from './panel.js';
+import type { CpuPool } from './piscina-pool.js';
 
 export const PANEL_MODES = ['block', 'chunk', 'worker', 'process'] as const;
 export type PanelMode = (typeof PANEL_MODES)[number];
@@ -37,9 +50,25 @@ export interface V1Options {
   panelIterations: number;
   /** What /panel does without ?mode= (the strategy we ship, Ch 7 Ex 4). */
   defaultPanelMode: PanelMode;
-  /** Lazily created off-loop pools (created on first use). */
-  pools: { worker: () => OffloadPool; process: () => OffloadPool };
+  /** Lazily created off-loop pools: piscina threads (Ch 8) and Ch 7's child processes. */
+  pools: { cpu: () => CpuPool; process: () => OffloadPool };
   maxBodyBytes: number;
+  /** Optional Postgres (Ch 8, borrowed on credit): enables /exports/encounters. */
+  db?: pg.Pool;
+  exportMaxRows: number;
+  exportTimeCapMs: number;
+  /**
+   * Concurrent exports per process (default 4). Each one pins a cursor and a pg
+   * connection for up to the time cap; without a cap a handful of slow readers
+   * (book §8: "slowloris on the read side") take the whole DB pool.
+   */
+  exportMaxConcurrent?: number;
+  /** Larger cap for the FHIR bundle route only. */
+  fhirMaxBodyBytes: number;
+  /** Bounded chart cache size (Ch 8 Ex 3's fix). */
+  chartCacheEntries: number;
+  /** LAB ONLY (Ch 8 Ex 3): plant a leak on /patient/:id. */
+  leak?: 'none' | 'unbounded-map' | 'buffer';
   trustedProxies: readonly string[];
   labRoutes: boolean;
   pbkdf2Iterations: number;
@@ -47,20 +76,36 @@ export interface V1Options {
 }
 
 const PATIENT_FILE = /^\/patient\/(p-\d{4})$/; // strict allow-list: user input becomes a FILE PATH here
+const REQUEST_ID = /^[A-Za-z0-9._-]{1,64}$/;
+
+// ── LAB-ONLY planted leaks (Ch 8 Ex 3). Module-level, on purpose: that is the bug. ──
+/** "Cache" keyed by the FULL URL: every distinct query string adds a forever-entry. */
+const leakyChartCache = new Map<string, unknown>();
+/** "Keep a copy of each response for debugging": Buffers live OUTSIDE the V8 heap. */
+const leakyResponseCopies: Buffer[] = [];
 
 export function createV1Handler(o: V1Options): (req: IncomingMessage, res: ServerResponse) => void {
   const v0 = createV0App(o.store, o.lifecycle, o.appOptions);
+  const chartCache = new LruCache<string, Buffer>(o.chartCacheEntries); // the bounded fix
+  const exportMaxConcurrent = o.exportMaxConcurrent ?? 4;
+  let activeExports = 0;
 
   return (req, res) => {
     const url = new URL(req.url ?? '/', 'http://pulsely.invalid');
     const route = `${req.method} ${url.pathname}`;
-    handle(req, res, url)
-      .catch((err: Error) => {
-        o.log(`[error] ${route} ${err.stack ?? err}`);
-        if (!res.headersSent) send(res, { status: 500, body: { error: 'internal error' } });
-        else res.destroy(err);
-      })
-      .finally(() => o.log(`[req] ${route} → ${res.statusCode}`));
+    const incomingId = String(req.headers['x-request-id'] ?? '');
+    const work = runWithContext(
+      () =>
+        handle(req, res, url)
+          .catch((err: Error) => {
+            o.log(contextLine(`[error] ${route} ${err.stack ?? err}`));
+            if (!res.headersSent) send(res, { status: 500, body: { error: 'internal error' } });
+            else res.destroy(err);
+          })
+          .finally(() => o.log(contextLine(`[req] ${route} → ${res.statusCode}`))),
+      REQUEST_ID.test(incomingId) ? { requestId: incomingId } : {},
+    );
+    o.lifecycle.track?.(work); // the drain waits for the handler (audit included), not just the response
   };
 
   async function handle(req: IncomingMessage, res: ServerResponse, url: URL): Promise<void> {
@@ -76,9 +121,16 @@ export function createV1Handler(o: V1Options): (req: IncomingMessage, res: Serve
     }
 
     if ((m = PATIENT_FILE.exec(pathname)) && req.method === 'GET') {
-      // Async fs: the read happens on a libuv POOL thread; this thread stays free.
+      const id = m[1]!;
       try {
-        const data = await fs.readFile(path.join(o.chartsDir, `${m[1]}.json`));
+        // Bounded LRU keyed by patient id (cardinality ≤ patients, size ≤ maxEntries).
+        let data = chartCache.get(id);
+        if (!data) {
+          data = await fs.readFile(path.join(o.chartsDir, `${id}.json`)); // libuv POOL thread; this thread stays free
+          chartCache.set(id, data);
+        }
+        if (o.leak === 'unbounded-map') leakyChartCache.set(req.url ?? '', JSON.parse(data.toString('utf8'))); // ← THE LEAK
+        if (o.leak === 'buffer') leakyResponseCopies.push(Buffer.from(data)); // ← THE BUFFER LEAK
         return send(res, { status: 200, raw: data, contentType: 'application/json' });
       } catch (err) {
         if ((err as NodeJS.ErrnoException).code === 'ENOENT') return send(res, { status: 404, body: { error: 'chart not found' } });
@@ -93,10 +145,46 @@ export function createV1Handler(o: V1Options): (req: IncomingMessage, res: Serve
         headers: { 'Cache-Control': 'no-store' },
         body: {
           loopLag: o.lag.snapshot({ reset: true }), // since the previous scrape
-          memory: { rssKB: kb(mem.rss), heapUsedKB: kb(mem.heapUsed), externalKB: kb(mem.external) },
+          // arrayBuffers ⊂ external: Buffer/ArrayBuffer backing stores live OUTSIDE the V8 heap (Ch 8 Ex 3)
+          memory: { rssKB: kb(mem.rss), heapUsedKB: kb(mem.heapUsed), externalKB: kb(mem.external), arrayBuffersKB: kb(mem.arrayBuffers) },
           uvThreadpoolSize: Number(process.env.UV_THREADPOOL_SIZE ?? 4),
         },
       });
+    }
+
+    if (pathname === '/exports/encounters' && req.method === 'GET') {
+      if (!o.db) return send(res, { status: 503, body: { error: 'exports need a database (DATABASE_URL)' } });
+      const session = sessionFromCookie(req.headers.cookie);
+      if (!session) return send(res, { status: 401, body: { error: 'sign in required' } });
+      const ctx = currentContext();
+      if (ctx) ctx.actorId = session.clinicianId; // every log line and audit row from here on names the actor
+      if (activeExports >= exportMaxConcurrent) {
+        return send(res, { status: 429, headers: { 'Retry-After': '5' }, body: { error: `at most ${exportMaxConcurrent} concurrent exports; retry later` } });
+      }
+      activeExports++;
+      try {
+        // provider_id is DERIVED from the authenticated identity, never read from the query string
+        return await streamEncounterExport(req, res, session.clinicianId, { pool: o.db, maxRows: o.exportMaxRows, timeCapMs: o.exportTimeCapMs, log: o.log });
+      } finally {
+        activeExports--;
+      }
+    }
+
+    if (o.labRoutes && pathname === '/lab/exports/encounters/naive' && req.method === 'GET') {
+      if (!o.db) return send(res, { status: 503, body: { error: 'needs a database' } });
+      const session = sessionFromCookie(req.headers.cookie);
+      if (!session) return send(res, { status: 401, body: { error: 'sign in required' } });
+      return naiveEncounterExport(res, session.clinicianId, { pool: o.db, maxRows: 0, timeCapMs: 0, log: o.log });
+    }
+
+    if (pathname === '/fhir/bundles/analyze' && req.method === 'POST') {
+      const mode = (url.searchParams.get('mode') ?? 'transfer') as FhirMode;
+      if (!FHIR_MODES.includes(mode)) return send(res, { status: 400, body: { error: `mode must be one of ${FHIR_MODES.join(', ')}` } });
+      const body = await readBody(req, res, o.fhirMaxBodyBytes);
+      if (body === null) return;
+      const started = performance.now();
+      const result = await analyzeFhirBundle(body, mode, o.pools.cpu());
+      return send(res, { status: 200, body: { mode, bytes: body.byteLength, ms: Math.round(performance.now() - started), ...result } });
     }
 
     if (o.labRoutes && pathname === '/lab/pbkdf2' && req.method === 'GET') {
@@ -109,7 +197,7 @@ export function createV1Handler(o: V1Options): (req: IncomingMessage, res: Serve
     }
 
     // ── everything else: v0's domain handlers, adapted ─────────────────────
-    const body = await readBody(req, res);
+    const body = await readBody(req, res, o.maxBodyBytes);
     if (body === null) return; // already answered (413)
     const parsed = toParsedRequest(req, url, body);
     const client = resolveClient(req.socket.remoteAddress, parsed.headers, 'encrypted' in req.socket, o.trustedProxies);
@@ -123,7 +211,7 @@ export function createV1Handler(o: V1Options): (req: IncomingMessage, res: Serve
       case 'chunk':
         return rankPanelChunked(o.panelIterations); // fix (a)
       case 'worker':
-        return o.pools.worker().run(o.panelIterations); // fix (b)
+        return o.pools.cpu().run<number>('rankPanelSync', o.panelIterations); // fix (b): bounded piscina pool
       case 'process':
         return o.pools.process().run(o.panelIterations); // fix (c)
     }
@@ -137,16 +225,16 @@ export function createV1Handler(o: V1Options): (req: IncomingMessage, res: Serve
    * ECONNRESET instead of our answer (the lingering-close lesson, Ch 3). The
    * discard is bounded: past 4× the cap we destroy the socket.
    */
-  function readBody(req: IncomingMessage, res: ServerResponse): Promise<Buffer | null> {
+  function readBody(req: IncomingMessage, res: ServerResponse, cap: number): Promise<Buffer | null> {
     return new Promise((resolve, reject) => {
-      const tooBig = () => send(res, { status: 413, body: { error: `body exceeds ${o.maxBodyBytes} bytes` } });
-      const discardBudget = 4 * o.maxBodyBytes;
+      const tooBig = () => send(res, { status: 413, body: { error: `body exceeds ${cap} bytes` } });
+      const discardBudget = 4 * cap;
       let discarded = 0;
       const discard = (chunk: Buffer) => {
         discarded += chunk.length;
         if (discarded > discardBudget) req.destroy(); // an abusive uploader: stop paying for it
       };
-      if (Number(req.headers['content-length'] ?? 0) > o.maxBodyBytes) {
+      if (Number(req.headers['content-length'] ?? 0) > cap) {
         tooBig(); // refuse BEFORE buffering anything
         req.on('data', discard);
         return resolve(null);
@@ -157,7 +245,7 @@ export function createV1Handler(o: V1Options): (req: IncomingMessage, res: Serve
       req.on('data', (chunk: Buffer) => {
         if (rejected) return discard(chunk);
         size += chunk.length;
-        if (size > o.maxBodyBytes) {
+        if (size > cap) {
           // chunked bodies have no declared length: enforce while reading
           rejected = true;
           chunks.length = 0;

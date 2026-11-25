@@ -1,0 +1,13 @@
+offload drill: node v26.5.0, bundle 32.0 MiB (126387 resources, 29491 critical K+), 2 uploader(s), probe every 20 ms, 10 s per phase, piscina threads=4
+hand-off cost on the sending thread (median of 3): JSON.parse 110.9 ms · structuredClone(parsed graph) 336.5 ms · structuredClone(32 MiB ArrayBuffer, copied) 21.4 ms · same ArrayBuffer TRANSFERRED 0.058 ms
+  baseline done: 0 upload(s)
+  main     done: 61 upload(s)
+  clone    done: 32 upload(s)
+  transfer done: 112 upload(s)
+
+| phase | bundles analyzed | upload p50 (ms) | server analyze p50 (ms) | loop delay p99 / max (ms) | chart read p50 / p99 / max (ms) | chart reads > 100 ms |
+|---|---:|---:|---:|---:|---:|---:|
+| baseline | 0 | - | - | 2.7 / 8.7 | 3.3 / 5.5 / 8.0 | 0 of 461 |
+| main | 61 | 334.1 | 149.0 | 207.6 / 308.8 | 91.5 / 308.8 / 391.0 | 209 of 452 |
+| clone | 32 | 644.6 | 622.0 | 343.6 / 344.9 | 145.4 / 328.7 / 351.0 | 294 of 457 |
+| transfer | 112 | 178.4 | 157.0 | 4.3 / 9.7 | 1.7 / 21.0 / 24.5 | 0 of 450 |

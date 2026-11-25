@@ -61,7 +61,7 @@ distributed (V) → secured and operable (VI) → shipped (VII) → capstone (VI
 
 ### Ch 8: Node Deeper: Streams, Memory/GC, Workers, Profiling, Shutdown
 - **Book:** bounded export `GET /exports/encounters` (NDJSON + gzip via `pipeline()` from a `pg` cursor, flat RSS vs naive OOM, disconnect cleanup, size/time caps, audit entry); graceful shutdown state machine + **ADR-008**; leak hunt (heap snapshots, LRU fix, Buffer leak); `piscina` offload + `transferList`.
-- **Env:** the book's exercise uses a `pg` cursor here, ahead of Part IV. Borrowed on credit: use the Appendix A lab Postgres as a data source only. Decide on reading.
+- **Env:** the book's exercise uses a `pg` cursor here, ahead of Part IV. **Decided:** borrowed on credit; the Appendix A lab Postgres (`infrastructure/lab/compose.yaml`, port 5433 because the host's 5432 is taken) is a data source only, in a `lab` schema. The edge→v1 switch planned for Ch 8 moves to Ch 13 (v1 lacks the TLS listener ADR-006 requires).
 
 ### Ch 9: TypeScript for Backend & the JVM Concurrency Contrast
 - **Book:** DTOs + parse-don't-validate (`ValidatedClaim` brand, zod `.strict()`, reject `"150.00"`); `as`/`any`/`!` boundary audit; Java/Spring thread-per-request sketch + comparison; block-the-loop (ReDoS) demo → fix; **ADR-009**.
@@ -83,6 +83,7 @@ distributed (V) → secured and operable (VI) → shipped (VII) → capstone (VI
 ### Ch 13: Express From First Principles
 - **Book:** `tinyexpress` (~60 lines); **Pulsely on Express** with the canonical middleware order; asyncHandler; supertest async-error test (hang → fixed twice); ordering-invariant regression tests.
 - **New tech:** Express, supertest.
+- **Carried in (Ch 8 decision):** give the Express service the TLS listener ADR-006 requires and switch the Ch 6 edge from v0 to it; keep the ADR-008 lifecycle (tracked handlers, readiness window).
 
 ### Ch 14: NestJS, DI & Application Architecture
 - **Book:** Nest feature modules (Patients, Encounters, Scheduling, Claims, Worklist, Alerts, Search + Core); hexagonal `ClaimsModule` with ports and fakes; AuthGuard + `@Roles`, ValidationPipe overposting test; fail-fast ConfigModule; circular-dependency and scope-bubbling drills; **ADR-014**.

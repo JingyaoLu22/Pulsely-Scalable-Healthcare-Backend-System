@@ -1,0 +1,23 @@
+# The Pulsely lab (Appendix A), started with only the service the chapters
+# have needed so far: Postgres arrives in Ch 8 (borrowed on credit for the
+# streaming-export exercise; the real data model is Ch 15/16). Mongo, Redis and
+# Kafka are added in the chapters that introduce them (Ch 20, 21, 27).
+# Local-only credentials from Appendix A: never reuse them anywhere real.
+name: pulsely-lab
+services:
+  postgres:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: pulsely
+      POSTGRES_PASSWORD: devpassword
+      POSTGRES_DB: pulsely
+    # host port 5433 by default: 5432 is often taken by a local Postgres (Appendix A troubleshooting)
+    ports: ["127.0.0.1:${PULSELY_LAB_PG_PORT:-5433}:5432"]
+    volumes: ["pgdata:/var/lib/postgresql/data"]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U pulsely"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+volumes:
+  pgdata:

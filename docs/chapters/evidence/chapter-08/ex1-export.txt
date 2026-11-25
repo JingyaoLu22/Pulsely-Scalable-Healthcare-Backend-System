@@ -1,0 +1,101 @@
+################ A. streaming export, 5,000,000 rows, container limit 512 MB
+  before:            rssMB cgroupMB = 64 24
+  t+0s rssMB cgroupMB = 64 23
+  t+2s rssMB cgroupMB = 86 40
+  t+4s rssMB cgroupMB = 86 40
+  t+6s rssMB cgroupMB = 86 40
+  t+8s rssMB cgroupMB = 86 39
+  t+10s rssMB cgroupMB = 86 39
+  t+12s rssMB cgroupMB = 85 39
+  t+14s rssMB cgroupMB = 86 39
+  t+16s rssMB cgroupMB = 86 39
+  t+18s rssMB cgroupMB = 86 40
+  t+20s rssMB cgroupMB = 87 40
+  t+23s rssMB cgroupMB = 86 39
+  t+25s rssMB cgroupMB = 85 39
+  t+27s rssMB cgroupMB = 85 38
+  t+29s rssMB cgroupMB = 85 39
+  t+31s rssMB cgroupMB = 85 39
+  t+33s rssMB cgroupMB = 85 39
+  t+35s rssMB cgroupMB = 85 39
+  t+37s rssMB cgroupMB = 85 39
+  t+39s rssMB cgroupMB = 86 39
+  t+41s rssMB cgroupMB = 86 39
+  t+43s rssMB cgroupMB = 85 39
+  t+45s rssMB cgroupMB = 86 39
+  t+47s rssMB cgroupMB = 85 39
+  t+50s rssMB cgroupMB = 85 39
+  t+52s rssMB cgroupMB = 85 39
+  t+54s rssMB cgroupMB = 85 39
+  t+56s rssMB cgroupMB = 85 39
+  t+58s rssMB cgroupMB = 85 38
+  t+60s rssMB cgroupMB = 86 39
+  t+62s rssMB cgroupMB = 86 39
+  t+64s rssMB cgroupMB = 86 39
+  t+66s rssMB cgroupMB = 86 39
+  t+68s rssMB cgroupMB = 86 39
+  t+70s rssMB cgroupMB = 85 39
+  t+73s rssMB cgroupMB = 85 39
+  t+75s rssMB cgroupMB = 85 39
+  t+77s rssMB cgroupMB = 85 39
+  t+79s rssMB cgroupMB = 85 39
+  t+81s rssMB cgroupMB = 85 39
+  t+83s rssMB cgroupMB = 85 38
+  t+85s rssMB cgroupMB = 86 39
+  t+87s rssMB cgroupMB = 86 39
+  t+89s rssMB cgroupMB = 85 39
+  t+91s rssMB cgroupMB = 85 39
+  t+93s rssMB cgroupMB = 85 39
+  t+95s rssMB cgroupMB = 85 38
+  t+97s rssMB cgroupMB = 85 39
+  t+99s rssMB cgroupMB = 85 38
+  t+102s rssMB cgroupMB = 86 39
+  t+104s rssMB cgroupMB = 86 39
+  t+106s rssMB cgroupMB = 86 39
+  t+108s rssMB cgroupMB = 86 39
+  t+110s rssMB cgroupMB = 85 39
+  t+112s rssMB cgroupMB = 86 40
+  t+114s rssMB cgroupMB = 86 39
+  t+116s rssMB cgroupMB = 86 39
+  t+118s rssMB cgroupMB = 85 38
+  t+120s rssMB cgroupMB = 85 38
+  t+122s rssMB cgroupMB = 85 38
+  t+124s rssMB cgroupMB = 85 38
+  t+126s rssMB cgroupMB = 85 39
+  t+128s rssMB cgroupMB = 85 39
+  t+131s rssMB cgroupMB = 86 39
+  t+133s rssMB cgroupMB = 85 38
+  t+135s rssMB cgroupMB = 86 39
+  t+137s rssMB cgroupMB = 86 39
+  t+139s rssMB cgroupMB = 86 39
+  t+141s rssMB cgroupMB = 86 39
+  t+143s rssMB cgroupMB = 85 39
+  t+145s rssMB cgroupMB = 85 38
+  t+147s rssMB cgroupMB = 85 39
+  t+149s rssMB cgroupMB = 86 39
+  t+151s rssMB cgroupMB = 86 39
+  t+153s rssMB cgroupMB = 86 39
+  t+155s rssMB cgroupMB = 85 38
+HTTP 200, 65363753 gzip bytes in 156.680205 s
+  t+157s rssMB cgroupMB = 86 39
+  rows received: 5000000
+  PEAK RSS during the export: 87 MB
+  container still running: running
+
+################ B. a SLOW client (1 MB/s): backpressure reaches Postgres
+  server: rssMB cgroupMB = 87 43
+  Postgres's view of the export session (pg_stat_activity):
+    active | Client | ClientRead | SELECT id, patient_id, encounter_date, status, note FROM lab
+
+################ C. NAIVE export (default V8 heap) in the same 512 MB container
+  client: HTTP 000 after 0.956658 s
+  container: status=exited exitCode=133 OOMKilled=false
+  log: FATAL ERROR: Ineffective mark-compacts near heap limit Allocation failed - JavaScript heap out of memory
+
+################ D. NAIVE export with --max-old-space-size=4096 (heap limit ABOVE the 512 MB container)
+  client: HTTP 000 after 1.093561 s
+  container: status=exited exitCode=137 OOMKilled=true
+
+################ audit rows written by the runs above (lab.audit_events, newest first)
+2026-11-25 21:25:05.158121+00 | c-reyes | export.encounters | {"ms": 8006, "rows": 87657, "action": "export.encounters", "outcome": "client-aborted", "providerId": "c-reyes"}
+2026-11-25 21:24:53.904795+00 | c-reyes | export.encounters | {"ms": 156680, "rows": 5000000, "action": "export.encounters", "outcome": "complete", "providerId": "c-reyes"}

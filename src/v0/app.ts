@@ -36,6 +36,8 @@ export type Handler = (req: ParsedRequest, ctx: RequestContext) => HttpResponse;
 export interface AppLifecycle {
   /** False once the process has started draining. /readyz then returns 503. */
   isReady(): boolean;
+  /** v1 (Ch 8): register a request handler's whole promise so the drain waits for it. */
+  track?(work: Promise<unknown>): void;
 }
 
 export interface AppOptions {

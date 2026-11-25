@@ -1,0 +1,54 @@
+################ A. ADR-008 policy: readiness window 1500 ms (≥ export p99), deadline 30 s
+config: workers=16 provider=okafor (20000 rows/export) chartReads=50/s readinessDelay=1500ms deadline=30000ms exportTimeCap=29000ms probe=100ms ignoreReadiness=false
+timeline: ready t=97ms · SIGTERM t=3099ms · LB removed endpoint t=3118ms · child exited t=4625ms code=0
+server log:
+  [t=70ms] Pulsely v1 (node:http) listening on 127.0.0.1:3191 pid=19899 panel=worker db=yes UV_THREADPOOL_SIZE=4 (default)
+  [t=3101ms] [shutdown] SIGTERM: readiness → 503; serving 1500 ms while the LB notices; 16 in flight
+  [t=4601ms] [shutdown] closing the listener; waiting on 0 in-flight request(s), deadline 30000 ms
+  [t=4617ms] [shutdown] drained 32 request(s) in 1517 ms (16 in flight at the signal, 16 accepted during the readiness window); exit 0
+exports: started=48 complete=48 DROPPED=0 refused-before-send=0 started-after-SIGTERM=0
+latency of complete exports: p50=1357ms p99=1457ms max=1457ms (n=48)
+chart reads: sent=147 ok=147 DROPPED=0 refused-before-send=0 sent-after-SIGTERM=1 (ok 1)
+audit: 48 row(s) for 48 export(s) that reached the server ✓ · by outcome: complete=48
+
+################ B. short readiness window (300 ms < export duration): the listener closes with requests in flight
+config: workers=16 provider=okafor (20000 rows/export) chartReads=50/s readinessDelay=300ms deadline=30000ms exportTimeCap=29000ms probe=100ms ignoreReadiness=false
+timeline: ready t=72ms · SIGTERM t=3074ms · LB removed endpoint t=3087ms · child exited t=4163ms code=0
+server log:
+  [t=58ms] Pulsely v1 (node:http) listening on 127.0.0.1:3191 pid=19907 panel=worker db=yes UV_THREADPOOL_SIZE=4 (default)
+  [t=3075ms] [shutdown] SIGTERM: readiness → 503; serving 300 ms while the LB notices; 16 in flight
+  [t=3375ms] [shutdown] closing the listener; waiting on 16 in-flight request(s), deadline 30000 ms
+  [t=4157ms] [shutdown] drained 19 request(s) in 1080 ms (16 in flight at the signal, 3 accepted during the readiness window); exit 0
+exports: started=48 complete=48 DROPPED=0 refused-before-send=0 started-after-SIGTERM=0
+latency of complete exports: p50=1350ms p99=1413ms max=1413ms (n=48)
+chart reads: sent=146 ok=146 DROPPED=0 refused-before-send=0 sent-after-SIGTERM=0 (ok 0)
+audit: 48 row(s) for 48 export(s) that reached the server ✓ · by outcome: complete=48
+
+################ C. the race: NO readiness window and a client that ignores readiness (stop-accepting first)
+config: workers=16 provider=okafor (20000 rows/export) chartReads=50/s readinessDelay=0ms deadline=30000ms exportTimeCap=29000ms probe=100ms ignoreReadiness=true
+timeline: ready t=72ms · SIGTERM t=3075ms · LB removed endpoint t=never · child exited t=4249ms code=0
+server log:
+  [t=57ms] Pulsely v1 (node:http) listening on 127.0.0.1:3191 pid=19910 panel=worker db=yes UV_THREADPOOL_SIZE=4 (default)
+  [t=3081ms] [shutdown] SIGTERM: readiness → 503; serving 0 ms while the LB notices; 16 in flight
+  [t=3084ms] [shutdown] closing the listener; waiting on 16 in-flight request(s), deadline 30000 ms
+  [t=4242ms] [shutdown] drained 17 request(s) in 1158 ms (16 in flight at the signal, 1 accepted during the readiness window); exit 0
+exports: started=48 complete=48 DROPPED=0 refused-before-send=0 started-after-SIGTERM=0
+latency of complete exports: p50=1414ms p99=1433ms max=1433ms (n=48)
+chart reads: sent=203 ok=146 DROPPED=0 refused-before-send=57 sent-after-SIGTERM=57 (ok 0)
+audit: 48 row(s) for 48 export(s) that reached the server ✓ · by outcome: complete=48
+
+################ D. the backstop: MISCONFIGURED export time cap (600 s) > drain deadline (2 s); 5,000,000-row exports take ~150 s
+config: workers=2 provider=reyes (5000000 rows/export) chartReads=50/s readinessDelay=300ms deadline=2000ms exportTimeCap=600000ms probe=100ms ignoreReadiness=false
+timeline: ready t=72ms · SIGTERM t=3072ms · LB removed endpoint t=3076ms · child exited t=5384ms code=1
+server log:
+  [t=52ms] [WARNING] export time cap (600000 ms) ≥ drain deadline (2000 ms): deploys will force-kill exports
+  [t=56ms] Pulsely v1 (node:http) listening on 127.0.0.1:3191 pid=19916 panel=worker db=yes UV_THREADPOOL_SIZE=4 (default)
+  [t=3072ms] [shutdown] SIGTERM: readiness → 503; serving 300 ms while the LB notices; 2 in flight
+  [t=3372ms] [shutdown] closing the listener; waiting on 2 in-flight request(s), deadline 2000 ms
+  [t=5381ms] [shutdown] drain deadline hit: force-killed 2 in-flight request(s); their cleanup/audit finished; exit 1
+exports: started=2 complete=0 DROPPED=2 refused-before-send=0 started-after-SIGTERM=0
+latency of complete exports: p50=NaNms p99=NaNms max=NaNms (n=0)
+  drop: t=5373ms status=200 after 403108 rows: other side closed
+  drop: t=5375ms status=200 after 403108 rows: other side closed
+chart reads: sent=148 ok=148 DROPPED=0 refused-before-send=0 sent-after-SIGTERM=0 (ok 0)
+audit: 2 row(s) for 2 export(s) that reached the server ✓ · by outcome: shutdown-killed=2
