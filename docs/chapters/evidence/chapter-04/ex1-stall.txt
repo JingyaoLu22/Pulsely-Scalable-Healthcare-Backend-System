@@ -1,0 +1,32 @@
+## (A) Pulsely v0: event loop, timeouts disabled
+  v0        slow devices=  0  rps=50614.64  p50=   0.14ms  p99=    0.74ms  completed=404926  requestTimeouts=0  connectTimeouts=0
+  v0        slow devices=  1  rps=46981.89  p50=   0.14ms  p99=    0.89ms  completed=375862  requestTimeouts=0  connectTimeouts=0
+  v0        slow devices= 32  rps=47801.57  p50=   0.14ms  p99=     0.6ms  completed=382418  requestTimeouts=0  connectTimeouts=0
+  ── where is v0 stuck? (32 devices dribbling, healthy load running)
+     v0 threads: 7; main thread state/wchan: R/0
+     open fds: 67  (each dribbling device holds one)
+     accepted connections with UNREAD bytes in their receive queue (Recv-Q > 0):
+       1 connections
+  v0        slow devices=100  rps=51014.46  p50=   0.14ms  p99=    0.42ms  completed=408129  requestTimeouts=0  connectTimeouts=0
+
+## (B) blocking server: thread-per-connection, fixed pool of 32 OS threads
+  blocking  slow devices=  0  rps=37258.08  p50=   0.11ms  p99=    0.45ms  completed=298072  requestTimeouts=0  connectTimeouts=0
+  blocking  slow devices=  1  rps=38288.11  p50=   0.11ms  p99=    0.38ms  completed=306313  requestTimeouts=0  connectTimeouts=0
+  blocking  slow devices= 32  rps=       0  p50=   nullms  p99=    nullms  completed=     0  requestTimeouts=64  connectTimeouts=0
+  ── where is blocking stuck? (32 devices dribbling, healthy load running)
+     pool threads: 32, of which blocked in a socket read: 32
+     one pool thread's stack (top frames):
+       "pool-1-thread-1" #25 [241] prio=5 os_prio=0 cpu=426.15ms elapsed=32.15s tid=0x0000ffff8056cfd0 nid=241 runnable  [0x0000ffff559d3000]
+          java.lang.Thread.State: RUNNABLE
+       	at sun.nio.ch.SocketDispatcher.read0(java.base@25.0.5.1/Native Method)
+       	at sun.nio.ch.SocketDispatcher.read(java.base@25.0.5.1/SocketDispatcher.java:48)
+       	at sun.nio.ch.NioSocketImpl.tryRead(java.base@25.0.5.1/NioSocketImpl.java:255)
+       	at sun.nio.ch.NioSocketImpl.implRead(java.base@25.0.5.1/NioSocketImpl.java:305)
+       	at sun.nio.ch.NioSocketImpl.read(java.base@25.0.5.1/NioSocketImpl.java:354)
+       	at sun.nio.ch.NioSocketImpl$1.read(java.base@25.0.5.1/NioSocketImpl.java:798)
+       	at java.net.Socket$SocketInputStream.implRead(java.base@25.0.5.1/Socket.java:974)
+     kernel wait channel of pool threads (/proc/<pid>/task/*/wchan):
+            32 wait_woken
+     accepted connections with UNREAD request bytes in their receive queue (Recv-Q > 0):
+       16 connections
+  blocking  slow devices=100  rps=       0  p50=   nullms  p99=    nullms  completed=     0  requestTimeouts=64  connectTimeouts=0

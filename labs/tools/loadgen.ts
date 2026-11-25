@@ -10,10 +10,12 @@
  *           IDLE for S seconds (default: until SIGINT/SIGTERM).
  *
  *   load    --conns C --duration S [--method GET] [--path /] [--body '...']
- *           [--gap MS] [--host H] [--port P]
+ *           [--gap MS] [--close 1] [--timeout MS] [--host H] [--port P]
  *           Closed-loop: each of C virtual users sends a request, waits for the
  *           response, repeats. --gap sends the head, waits MS, then the body,
  *           which simulates a slow upload and keeps requests IN FLIGHT.
+ *           --close 1 sends `Connection: close` (one connection per request).
+ *           --timeout MS is a client deadline per connect and per request.
  *           Reports latency percentiles and classifies failures:
  *             refused  connect() got ECONNREFUSED (no listener: not a dropped request)
  *             dropped  the connection died while a request was in flight
@@ -178,11 +180,14 @@ async function load() {
   const path = str('path', '/');
   const body = Buffer.from(str('body', ''), 'utf8');
   const gapMs = num('gap', 0);
-  const head = buildRequest(method, path, body);
+  const closeEach = str('close', '0') === '1';
+  const timeoutMs = num('timeout', 0);
+  const head = buildRequest(method, path, body, closeEach ? 'Connection: close\r\n' : '');
+  const deadlined = <T>(p: Promise<T>) => (timeoutMs > 0 ? withTimeout(p, timeoutMs) : p);
 
   const latencies: number[] = [];
   const statuses: Record<string, number> = {};
-  const failures = { refused: 0, dropped: 0, droppedOnReusedConn: 0, otherConnectErrors: 0 };
+  const failures = { refused: 0, dropped: 0, droppedOnReusedConn: 0, otherConnectErrors: 0, connectTimeouts: 0, requestTimeouts: 0 };
   const droppedTimeline: number[] = [];
   const t0 = performance.now();
   const deadline = t0 + durationMs;
@@ -192,9 +197,10 @@ async function load() {
     while (performance.now() < deadline) {
       if (!conn || conn.closed) {
         try {
-          conn = await Conn.open();
+          conn = await deadlined(Conn.open());
         } catch (e) {
           if ((e as NodeJS.ErrnoException).code === 'ECONNREFUSED') failures.refused++;
+          else if ((e as Error).message.startsWith('timeout')) failures.connectTimeouts++;
           else failures.otherConnectErrors++;
           conn = undefined;
           await sleep(20);
@@ -202,20 +208,27 @@ async function load() {
         }
       }
       const start = performance.now();
-      const reused = conn.used > 0;
+      const current: Conn = conn;
+      const reused = current.used > 0;
       try {
-        const r = await conn.request(head, body, gapMs);
+        const r = await deadlined(current.request(head, body, gapMs));
         latencies.push(performance.now() - start);
         statuses[r.status] = (statuses[r.status] ?? 0) + 1;
         if (r.close) {
           conn.destroy();
           conn = undefined;
         }
-      } catch {
-        // The connection died while this request was in flight: a DROPPED request.
-        failures.dropped++;
-        if (reused) failures.droppedOnReusedConn++;
-        droppedTimeline.push(Math.round(performance.now() - t0));
+      } catch (e) {
+        if ((e as Error).message.startsWith('timeout')) {
+          // The server never answered within the client's deadline.
+          failures.requestTimeouts++;
+          current.destroy();
+        } else {
+          // The connection died while this request was in flight: a DROPPED request.
+          failures.dropped++;
+          if (reused) failures.droppedOnReusedConn++;
+          droppedTimeline.push(Math.round(performance.now() - t0));
+        }
         conn = undefined;
       }
     }

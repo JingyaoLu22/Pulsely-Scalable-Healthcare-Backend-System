@@ -1,0 +1,1 @@
+/tmp/run-ext.sh: 11: Syntax error: end of file unexpected (expecting "}")

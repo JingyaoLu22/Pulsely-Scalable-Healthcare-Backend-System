@@ -1,0 +1,8 @@
+
+## (a') extension: 1,000 ACTIVE keep-alive connections (runnable threads >> 8 cores)
+  event loop             threads(live)=7     rps=132048.14  p50=6.99ms  p99=11.17ms  max=2690.38ms  ctx-switches/s=324  server CPU=101% of one core
+  thread-per-connection  threads(live)=1027  rps=116364.58  p50=8.19ms  p99=13.62ms  max=211.7ms  ctx-switches/s=123377  server CPU=130% of one core
+
+## (a') extension: 1,000 ACTIVE keep-alive connections (runnable threads >> 8 cores)
+  event loop             threads(live)=7     rps=136529.8  p50=6.93ms  p99=8.83ms  max=2788.28ms  ctx-switches/s=340  server CPU=101% of one core
+  thread-per-connection  threads(live)=1027  rps=123238.03  p50=7.76ms  p99=11.34ms  max=198.11ms  ctx-switches/s=123557  server CPU=133% of one core
