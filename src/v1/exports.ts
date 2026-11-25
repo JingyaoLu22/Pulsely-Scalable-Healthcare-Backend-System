@@ -23,6 +23,7 @@ import { pipeline } from 'node:stream/promises';
 import { createGzip } from 'node:zlib';
 import type pg from 'pg';
 import QueryStream from 'pg-query-stream';
+import { errorMessage, toError } from '../lib/errors.js';
 import { currentContext } from './context.js';
 import { wasForceKilled } from './lifecycle.js';
 
@@ -67,15 +68,17 @@ export async function streamEncounterExport(req: IncomingMessage, res: ServerRes
   });
 
   try {
-    const stages = gzip ? [cursor, toNdjson, createGzip(), res] : [cursor, toNdjson, res];
-    // @ts-expect-error pipeline's overloads don't model a variadic stage array
-    await pipeline(...stages, { signal: AbortSignal.timeout(o.timeCapMs) });
+    const signal = AbortSignal.timeout(o.timeCapMs);
+    // two explicit shapes instead of a spread stage array: pipeline()'s overloads
+    // then type-check every stage (no @ts-expect-error, Ch 9 Ex 2)
+    if (gzip) await pipeline(cursor, toNdjson, createGzip(), res, { signal });
+    else await pipeline(cursor, toNdjson, res, { signal });
   } catch (err) {
-    discardConnection = err as Error;
+    discardConnection = toError(err);
     outcome =
       err instanceof RowCapExceeded
         ? 'row-cap'
-        : (err as Error).name === 'AbortError'
+        : discardConnection.name === 'AbortError'
           ? 'time-cap'
           : wasForceKilled(res)
             ? 'shutdown-killed' // the drain deadline cut it (ADR-008), not the client
@@ -84,7 +87,7 @@ export async function streamEncounterExport(req: IncomingMessage, res: ServerRes
               : 'error';
     // Headers (200) are already sent: a streamed response cannot become a clean
     // error. The client sees a truncated body (Ch 8 §7: the partial-response trade-off).
-    if (!res.destroyed) res.destroy(err as Error);
+    if (!res.destroyed) res.destroy(discardConnection);
   } finally {
     client.release(discardConnection); // an error DESTROYS the connection instead of reusing it mid-query
   }
@@ -112,6 +115,6 @@ async function audit(o: ExportOptions, providerId: string, detail: Record<string
     ]);
   } catch (err) {
     // Not durable yet: a failed audit write is logged, not retried. Ch 34's outbox-backed audit stream fixes that.
-    o.log(`[audit-error] ${(err as Error).message}`);
+    o.log(`[audit-error] ${errorMessage(err)}`);
   }
 }

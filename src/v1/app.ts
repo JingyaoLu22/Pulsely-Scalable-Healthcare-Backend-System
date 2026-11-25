@@ -13,6 +13,10 @@
  *   POST /fhir/bundles/analyze?mode=main|clone|transfer   offload drill (piscina, transferList)
  *   every request runs inside an AsyncLocalStorage context (request id, actor)
  *   /panel?mode=worker now uses the bounded piscina pool
+ * Added in Ch 9 (types as boundary contracts):
+ *   POST /encounters                              schedule an encounter (parse gate → domain → response DTO)
+ *   POST /claims                                  draft a claim from a ValidatedClaim (branded gate output)
+ *   ?mode= query params and the whole environment are parsed, not asserted
  * Everything else (/healthz, /readyz, /patients/..., vitals, chart, documents,
  * formulary) is DELEGATED to v0's createApp. Same domain logic, new transport.
  * node:http now owns framing, keep-alive, pipelining order, chunked bodies
@@ -28,7 +32,18 @@ import type { HttpResponse, ParsedRequest } from '../v0/http1.js';
 import type { Store } from '../v0/store.js';
 import type pg from 'pg';
 import { sessionFromCookie } from '../v0/lab-sessions.js';
+import { z } from 'zod';
+import { errnoCode, errorStack, toError } from '../lib/errors.js';
+import { group } from '../lib/regex.js';
+import { parseJsonBody, parseWith, type Gate } from './boundary.js';
+import { createClinicalStore, type ClinicalStore } from './clinical-store.js';
 import { contextLine, currentContext, runWithContext } from './context.js';
+import { CreateClaimRequest, toClaimResponse } from './contracts/claims.js';
+import { createEncounterRequest, toEncounterResponse, type ReasonGate } from './contracts/encounters.js';
+import { draftClaim } from './domain/claims.js';
+import { scheduleEncounter } from './domain/encounters.js';
+import { ProviderIdSchema, type ProviderId } from './domain/ids.js';
+import { PANEL_MODES, type LeakMode, type PanelMode } from './env.js';
 import { naiveEncounterExport, streamEncounterExport } from './exports.js';
 import { analyzeFhirBundle, FHIR_MODES, type FhirMode } from './fhir.js';
 import type { LoopLagMonitor } from './loop-lag.js';
@@ -37,8 +52,7 @@ import type { OffloadPool } from './offload.js';
 import { rankPanelChunked, rankPanelSync } from './panel.js';
 import type { CpuPool } from './piscina-pool.js';
 
-export const PANEL_MODES = ['block', 'chunk', 'worker', 'process'] as const;
-export type PanelMode = (typeof PANEL_MODES)[number];
+export { PANEL_MODES, type PanelMode } from './env.js';
 
 export interface V1Options {
   store: Store;
@@ -68,7 +82,11 @@ export interface V1Options {
   /** Bounded chart cache size (Ch 8 Ex 3's fix). */
   chartCacheEntries: number;
   /** LAB ONLY (Ch 8 Ex 3): plant a leak on /patient/:id. */
-  leak?: 'none' | 'unbounded-map' | 'buffer';
+  leak?: LeakMode;
+  /** LAB ONLY (Ch 9 Ex 4): which `reason` check POST /encounters uses (default: safe). */
+  reasonGate?: ReasonGate;
+  /** Encounters and claims (Ch 9); a fresh in-memory store by default. */
+  clinical?: ClinicalStore;
   trustedProxies: readonly string[];
   labRoutes: boolean;
   pbkdf2Iterations: number;
@@ -89,6 +107,10 @@ export function createV1Handler(o: V1Options): (req: IncomingMessage, res: Serve
   const chartCache = new LruCache<string, Buffer>(o.chartCacheEntries); // the bounded fix
   const exportMaxConcurrent = o.exportMaxConcurrent ?? 4;
   let activeExports = 0;
+  const clinical = o.clinical ?? createClinicalStore();
+  const encounterRequest = createEncounterRequest(o.reasonGate ?? 'safe');
+  const panelModeParam = z.enum(PANEL_MODES);
+  const fhirModeParam = z.enum(FHIR_MODES);
 
   return (req, res) => {
     const url = new URL(req.url ?? '/', 'http://pulsely.invalid');
@@ -97,10 +119,11 @@ export function createV1Handler(o: V1Options): (req: IncomingMessage, res: Serve
     const work = runWithContext(
       () =>
         handle(req, res, url)
-          .catch((err: Error) => {
-            o.log(contextLine(`[error] ${route} ${err.stack ?? err}`));
+          .catch((err: unknown) => {
+            // a rejection reason is `unknown`: annotating it `(err: Error)` would be an unchecked assertion
+            o.log(contextLine(`[error] ${route} ${errorStack(err)}`));
             if (!res.headersSent) send(res, { status: 500, body: { error: 'internal error' } });
-            else res.destroy(err);
+            else res.destroy(toError(err));
           })
           .finally(() => o.log(contextLine(`[req] ${route} → ${res.statusCode}`))),
       REQUEST_ID.test(incomingId) ? { requestId: incomingId } : {},
@@ -113,15 +136,16 @@ export function createV1Handler(o: V1Options): (req: IncomingMessage, res: Serve
     let m: RegExpExecArray | null;
 
     if (pathname === '/panel' && req.method === 'GET') {
-      const mode = (url.searchParams.get('mode') ?? o.defaultPanelMode) as PanelMode;
-      if (!PANEL_MODES.includes(mode)) return send(res, { status: 400, body: { error: `mode must be one of ${PANEL_MODES.join(', ')}` } });
+      const q = parseWith(panelModeParam, url.searchParams.get('mode') ?? o.defaultPanelMode); // a query param is untrusted input
+      if (!q.ok) return send(res, { status: 400, body: { error: `mode must be one of ${PANEL_MODES.join(', ')}` } });
+      const mode = q.value;
       const started = performance.now();
       const score = await rankPanel(mode);
       return send(res, { status: 200, body: { score, mode, computeMs: Math.round(performance.now() - started) } });
     }
 
     if ((m = PATIENT_FILE.exec(pathname)) && req.method === 'GET') {
-      const id = m[1]!;
+      const id = group(m, 1);
       try {
         // Bounded LRU keyed by patient id (cardinality ≤ patients, size ≤ maxEntries).
         let data = chartCache.get(id);
@@ -133,7 +157,7 @@ export function createV1Handler(o: V1Options): (req: IncomingMessage, res: Serve
         if (o.leak === 'buffer') leakyResponseCopies.push(Buffer.from(data)); // ← THE BUFFER LEAK
         return send(res, { status: 200, raw: data, contentType: 'application/json' });
       } catch (err) {
-        if ((err as NodeJS.ErrnoException).code === 'ENOENT') return send(res, { status: 404, body: { error: 'chart not found' } });
+        if (errnoCode(err) === 'ENOENT') return send(res, { status: 404, body: { error: 'chart not found' } });
         throw err;
       }
     }
@@ -178,13 +202,46 @@ export function createV1Handler(o: V1Options): (req: IncomingMessage, res: Serve
     }
 
     if (pathname === '/fhir/bundles/analyze' && req.method === 'POST') {
-      const mode = (url.searchParams.get('mode') ?? 'transfer') as FhirMode;
-      if (!FHIR_MODES.includes(mode)) return send(res, { status: 400, body: { error: `mode must be one of ${FHIR_MODES.join(', ')}` } });
+      const q = parseWith(fhirModeParam, url.searchParams.get('mode') ?? 'transfer');
+      if (!q.ok) return send(res, { status: 400, body: { error: `mode must be one of ${FHIR_MODES.join(', ')}` } });
+      const mode: FhirMode = q.value;
       const body = await readBody(req, res, o.fhirMaxBodyBytes);
       if (body === null) return;
       const started = performance.now();
       const result = await analyzeFhirBundle(body, mode, o.pools.cpu());
       return send(res, { status: 200, body: { mode, bytes: body.byteLength, ms: Math.round(performance.now() - started), ...result } });
+    }
+
+    // ── Ch 9: the parse gate in front of the domain ─────────────────────────
+    if (pathname === '/encounters' && req.method === 'POST') {
+      const actor = sessionActor(req);
+      if (!actor) return send(res, { status: 401, body: { error: 'sign in required' } });
+      const body = await readBody(req, res, o.maxBodyBytes);
+      if (body === null) return;
+      const gate = parseJsonBody(req.headers, body, encounterRequest);
+      if (!gate.ok) return sendGateFailure(res, gate);
+      const input = gate.value; // CreateEncounterRequest: typed, bounded, strict, from here down
+      if (!o.store.getPatient(input.patientId)) return sendIssue(res, 'patientId', 'unknown_patient', 'no such patient');
+      if (!actor.careTeam.includes(input.patientId)) return send(res, { status: 403, body: { error: 'not on this patient’s care team' } });
+      const encounter = scheduleEncounter(input, actor.providerId, new Date());
+      clinical.addEncounter(encounter);
+      return send(res, { status: 201, body: toEncounterResponse(encounter) });
+    }
+
+    if (pathname === '/claims' && req.method === 'POST') {
+      const actor = sessionActor(req);
+      if (!actor) return send(res, { status: 401, body: { error: 'sign in required' } });
+      const body = await readBody(req, res, o.maxBodyBytes);
+      if (body === null) return;
+      const gate = parseJsonBody(req.headers, body, CreateClaimRequest);
+      if (!gate.ok) return sendGateFailure(res, gate);
+      const claim = gate.value; // a ValidatedClaim: the only type draftClaim() accepts
+      const encounter = clinical.getEncounter(claim.encounterId);
+      if (!encounter) return sendIssue(res, 'encounterId', 'unknown_encounter', 'no such encounter');
+      if (encounter.providerId !== actor.providerId) return send(res, { status: 403, body: { error: 'only the encounter’s provider may bill it' } });
+      const drafted = draftClaim(claim, encounter, actor.providerId, new Date());
+      clinical.addClaim(drafted);
+      return send(res, { status: 201, body: toClaimResponse(drafted) });
     }
 
     if (o.labRoutes && pathname === '/lab/pbkdf2' && req.method === 'GET') {
@@ -292,6 +349,23 @@ function send(
   for (const [k, v] of Object.entries(r.headers ?? {})) res.setHeader(k, v);
   if (r.close) res.setHeader('Connection', 'close');
   res.end(r.raw ?? JSON.stringify(r.body));
+}
+
+/** A gate failure: 415 (wrong content type) or 400 with the schema's issues. Ad hoc until Ch 10's problem+json. */
+function sendGateFailure(res: ServerResponse, g: Extract<Gate<unknown>, { ok: false }>): void {
+  send(res, { status: g.status, body: g.issues.length ? { error: g.error, issues: g.issues } : { error: g.error } });
+}
+
+/** A well-formed body that refers to something that does not exist (a semantic failure on one field). */
+function sendIssue(res: ServerResponse, path: string, code: string, message: string): void {
+  send(res, { status: 400, body: { error: 'validation failed', issues: [{ path, code, message }] } });
+}
+
+/** The lab session (Ch 6 stub; real auth is Ch 32), with the clinician id PARSED into a branded ProviderId. */
+function sessionActor(req: IncomingMessage): { providerId: ProviderId; careTeam: readonly string[] } | undefined {
+  const session = sessionFromCookie(req.headers.cookie);
+  if (!session) return undefined;
+  return { providerId: ProviderIdSchema.parse(session.clinicianId), careTeam: session.careTeam };
 }
 
 const kb = (b: number) => Math.round(b / 1024);

@@ -1,0 +1,22 @@
+openjdk version "25.0.5.1" 2026-11-17 LTS
+8
+inflight bench: node v26.13.1, 50 ms DB wait per request, cores=8
+  EncounterServer (25.0.5.1+2-LTS) mode=pool200 listening on 127.0.0.1:4101 pid=36
+  EncounterServer (25.0.5.1+2-LTS) mode=unbounded listening on 127.0.0.1:4102 pid=272
+  EncounterServer (25.0.5.1+2-LTS) mode=virtual listening on 127.0.0.1:4103 pid=1594
+  node-encounter-server listening on 127.0.0.1:4104 pid=1639
+
+| server | in flight | completed | wall for the burst (ms) | latency p50 / p99 / max (ms) | threads idle → peak | RSS MB idle → peak |
+|---|---:|---:|---:|---:|---:|---:|
+| java · fixed pool 200 (Tomcat default) | 1 | 1 | 60 | 59.6 / 59.6 / 59.6 | 22 → 229 | 126 → 197 |
+| java · fixed pool 200 (Tomcat default) | 100 | 100 | 76 | 65.3 / 67.3 / 67.3 | 22 → 227 | 126 → 197 |
+| java · fixed pool 200 (Tomcat default) | 10000 | 10000 | 3950 | 2607.3 / 3935.7 / 3946.5 | 22 → 230 | 126 → 343 |
+| java · unbounded platform threads | 1 | 1 | 54 | 53.6 / 53.6 / 53.6 | 22 → 285 | 128 → 214 |
+| java · unbounded platform threads | 100 | 100 | 74 | 67.2 / 70.2 / 70.2 | 22 → 287 | 128 → 218 |
+| java · unbounded platform threads | 10000 | 10000 | 1364 | 944.0 / 1007.9 / 1023.7 | 22 → 772 | 128 → 390 |
+| java · virtual threads (Loom) | 1 | 1 | 59 | 59.1 / 59.1 / 59.1 | 22 → 36 | 128 → 157 |
+| java · virtual threads (Loom) | 100 | 100 | 80 | 68.6 / 78.9 / 78.9 | 22 → 34 | 128 → 158 |
+| java · virtual threads (Loom) | 10000 | 10000 | 1124 | 774.6 / 1113.6 / 1123.0 | 22 → 40 | 128 → 374 |
+| node · event loop | 1 | 1 | 56 | 55.6 / 55.6 / 55.6 | 7 → 7 | 60 → 73 |
+| node · event loop | 100 | 100 | 82 | 74.7 / 77.1 / 77.1 | 7 → 7 | 60 → 79 |
+| node · event loop | 10000 | 10000 | 931 | 608.4 / 879.8 / 884.1 | 7 → 7 | 60 → 190 |

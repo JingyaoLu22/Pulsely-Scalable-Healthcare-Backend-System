@@ -76,9 +76,9 @@ export function resolveClient(
     .filter(Boolean);
   let clientIp = peerIp;
   // Walk right-to-left while each hop is one of ours.
-  for (let i = chain.length - 1; i >= 0; i--) {
-    clientIp = chain[i]!;
-    if (!isTrusted(clientIp, trusted)) break;
+  for (const hop of [...chain].reverse()) {
+    clientIp = hop;
+    if (!isTrusted(hop, trusted)) break;
   }
 
   // X-Forwarded-Proto from the trusted proxy (first value if it was appended to).

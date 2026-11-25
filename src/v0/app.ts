@@ -8,7 +8,7 @@
  *   GET  /patients/:id                    → one synthetic patient
  *   GET  /patients/:id/chart              → the chart, for a lab-session clinician on the care team (Ch 6)
  *   GET  /patients/:id/vitals             → that patient's vitals
- *   POST /patients/:id/vitals             → record a vital (JSON body)
+ *   POST /patients/:id/vitals             → record a vital (JSON body, parse-gated since Ch 9: src/v0/vitals.ts)
  *   POST /patients/:id/documents          → accept a scanned document (binary body; Ch 3)
  *   GET  /patients/:id/documents/:docId   → a synthetic scanned document, 128 KiB (Ch 6 HOL demo)
  *
@@ -24,6 +24,8 @@ import { createHash } from 'node:crypto';
 import { json, type HttpResponse, type ParsedRequest } from './http1.js';
 import { sessionFromCookie } from './lab-sessions.js';
 import type { Store } from './store.js';
+import { VitalReading } from './vitals.js';
+import { group } from '../lib/regex.js';
 
 /** What the server knows about a request beyond its bytes (Ch 6: behind a proxy). */
 export interface RequestContext {
@@ -104,17 +106,17 @@ export function createApp(store: Store, lifecycle: AppLifecycle = ALWAYS_READY, 
 
     if ((m = CHART.exec(path))) {
       if (method !== 'GET') return methodNotAllowed('GET');
-      return chart(store, m[1]!, req, options);
+      return chart(store, group(m, 1), req, options);
     }
 
     if ((m = PATIENT.exec(path))) {
       if (method !== 'GET') return methodNotAllowed('GET');
-      const patient = store.getPatient(m[1]!);
+      const patient = store.getPatient(group(m, 1));
       return patient ? json(200, patient) : json(404, { error: 'patient not found' });
     }
 
     if ((m = VITALS.exec(path))) {
-      const patientId = m[1]!;
+      const patientId = group(m, 1);
       if (!store.getPatient(patientId)) return json(404, { error: 'patient not found' });
 
       if (method === 'GET') return json(200, { items: store.listVitals(patientId) });
@@ -124,7 +126,7 @@ export function createApp(store: Store, lifecycle: AppLifecycle = ALWAYS_READY, 
 
     if ((m = DOCUMENT.exec(path))) {
       if (method !== 'GET') return methodNotAllowed('GET');
-      if (!store.getPatient(m[1]!)) return json(404, { error: 'patient not found' });
+      if (!store.getPatient(group(m, 1))) return json(404, { error: 'patient not found' });
       const n = Number(m[3]);
       if (n < 1 || n > DOCUMENT_COUNT) return json(404, { error: 'document not found' });
       return {
@@ -135,7 +137,7 @@ export function createApp(store: Store, lifecycle: AppLifecycle = ALWAYS_READY, 
     }
 
     if ((m = DOCUMENTS.exec(path))) {
-      const patientId = m[1]!;
+      const patientId = group(m, 1);
       if (method !== 'POST') return methodNotAllowed('POST');
       if (!store.getPatient(patientId)) return json(404, { error: 'patient not found' });
       // v0 receives the WHOLE body into memory before this handler runs: the
@@ -215,16 +217,19 @@ function recordVital(store: Store, patientId: string, body: Buffer): HttpRespons
   } catch {
     return json(400, { error: 'body must be valid UTF-8 JSON' });
   }
-  if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
-    return json(400, { error: 'body must be a JSON object' });
+  // The parse gate (Ch 9): `unknown` in, a typed VitalReading out, or a 400 that
+  // says exactly which field is wrong. Until Ch 9 this handler copied
+  // {"value":"72"} into the store as-is. The patient id comes from the URL, and
+  // the id and timestamp from the server: the strict schema REJECTS a body
+  // that tries to supply them, instead of silently dropping them.
+  const r = VitalReading.safeParse(parsed);
+  if (!r.success) {
+    return json(400, {
+      error: 'invalid vital',
+      issues: r.error.issues.map((i) => ({ path: i.path.map(String).join('.') || '(body)', code: i.code, message: i.message })),
+    });
   }
-  const input = parsed as Record<string, unknown>;
-  // DELIBERATELY NAIVE: the fields are copied without type checks, so
-  // {"value":"72"} (a string) is stored as-is. Ch 9's parse gate fixes this.
-  // Note what we do NOT take from the client: the patient id comes from the
-  // URL, the id and the timestamp come from the server. We copy only named
-  // fields (never spread the body) so a client cannot overwrite them.
-  const vital = store.addVital(patientId, { type: input.type, value: input.value, unit: input.unit });
+  const vital = store.addVital(patientId, r.data);
   return json(201, vital);
 }
 

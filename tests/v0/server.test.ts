@@ -89,10 +89,19 @@ describe('Pulsely v0 over a real socket', () => {
   it('POST a vital then GET it back (server owns id and timestamp)', async () => {
     const { port } = await start();
     const c = await connect(port);
+    // Ch 9: a body that tries to supply server-owned fields is REJECTED by the strict
+    // gate (until Ch 9 they were silently dropped), and the rejection names them.
     await c.write(post('/patients/p-1002/vitals', '{"type":"spo2","value":97,"unit":"%","recordedAt":"1999-01-01","id":"evil"}'));
+    const rejected = await c.readResponse();
+    expect(rejected.status).toBe(400);
+    const issue = JSON.parse(rejected.text).issues[0];
+    expect(issue.code).toBe('unrecognized_keys');
+    expect(issue.message).toMatch(/recordedAt/);
+    expect(issue.message).toMatch(/"id"/);
+    await c.write(post('/patients/p-1002/vitals', '{"type":"spo2","value":97,"unit":"%"}'));
     const created = JSON.parse((await c.readResponse()).text);
     expect(created.id).toMatch(/^v-\d+$/);
-    expect(created.recordedAt).not.toBe('1999-01-01');
+    expect(Date.parse(created.recordedAt)).toBeGreaterThan(Date.now() - 60_000);
     await c.write(get('/patients/p-1002/vitals'));
     const list = JSON.parse((await c.readResponse()).text);
     expect(list.items).toHaveLength(1);

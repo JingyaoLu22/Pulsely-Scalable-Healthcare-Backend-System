@@ -1,0 +1,10 @@
+inflight bench: node v26.13.1, 5000 ms DB wait per request, sizes 10000, cores=8
+  EncounterServer (25.0.5.1+2-LTS) mode=unbounded listening on 127.0.0.1:4101 pid=13
+  EncounterServer (25.0.5.1+2-LTS) mode=virtual listening on 127.0.0.1:4102 pid=10051
+  node-encounter-server listening on 127.0.0.1:4103 pid=10100
+
+| server | in flight | completed | wall for the burst (ms) | latency p50 / p99 / max (ms) | threads idle → peak | RSS MB idle → peak |
+|---|---:|---:|---:|---:|---:|---:|
+| java · unbounded platform threads | 10000 | 10000 | 7514 | 7036.1 / 7406.9 / 7460.8 | 22 → 10029 | 124 → 1169 |
+| java · virtual threads (Loom) | 10000 | 10000 | 6204 | 5793.1 / 6128.2 / 6144.2 | 22 → 40 | 128 → 547 |
+| node · event loop | 10000 | 10000 | 5904 | 5604.7 / 5843.4 / 5856.4 | 7 → 7 | 60 → 256 |

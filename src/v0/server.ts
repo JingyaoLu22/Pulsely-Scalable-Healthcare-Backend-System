@@ -18,6 +18,7 @@
  * break-it exercise stays reproducible.
  */
 import net from 'node:net';
+import { errorStack } from '../lib/errors.js';
 import tls from 'node:tls';
 import { HttpError, isHeadComplete, json, serializeResponse, tryParseRequest, type ParserLimits } from './http1.js';
 import type { Handler } from './app.js';
@@ -259,7 +260,7 @@ function handleConnection(
       try {
         response = app(request, { clientIp: client.clientIp, protocol: client.protocol });
       } catch (err) {
-        options.log(`[error]  ${peer} handler threw: ${(err as Error).stack ?? err}`);
+        options.log(`[error]  ${peer} handler threw: ${errorStack(err)}`);
         response = json(500, { error: 'internal error' });
       }
       options.log(

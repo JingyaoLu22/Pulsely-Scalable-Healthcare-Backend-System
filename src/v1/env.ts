@@ -1,0 +1,88 @@
+/**
+ * process.env is a boundary too (Ch 9 §5/§8): every value is `string | undefined`,
+ * the type system admitting it has no idea what is there. v1 parses the whole
+ * environment ONCE, at boot, into a typed Config, and refuses to start on any
+ * problem (listing them all) instead of discovering a bad value on the first
+ * request that needs it.
+ *
+ * Unknown PULSELY_* variables are an error too: a typo like
+ * PULSELY_DRAIN_DEADLNE_MS would otherwise be silently ignored, and the operator
+ * would believe a policy (ADR-008) is in force when it is not.
+ */
+import { z } from 'zod';
+import { REASON_GATES } from './contracts/encounters.js';
+
+const int = (fallback: number) =>
+  z
+    .string()
+    .regex(/^\d{1,15}$/, 'must be a non-negative integer')
+    .transform(Number)
+    .default(fallback);
+const flag = z.enum(['0', '1']).default('0').transform((v) => v === '1');
+
+export const PANEL_MODES = ['block', 'chunk', 'worker', 'process'] as const;
+export type PanelMode = (typeof PANEL_MODES)[number];
+export const LEAK_MODES = ['none', 'unbounded-map', 'buffer'] as const;
+export type LeakMode = (typeof LEAK_MODES)[number];
+
+export const EnvSchema = z.object({
+  PORT: int(3100).pipe(z.number().max(65535)),
+  HOST: z.string().min(1).default('0.0.0.0'),
+  DATABASE_URL: z.url({ protocol: /^postgres(ql)?$/, error: 'must be a postgres:// URL' }).optional(),
+  PULSELY_PANEL_MODE: z.enum(PANEL_MODES).default('worker'),
+  PULSELY_PANEL_ITERATIONS: int(300_000_000),
+  PULSELY_CPU_THREADS: int(4).pipe(z.number().min(1)),
+  PULSELY_CPU_QUEUE: int(64),
+  PULSELY_PANEL_POOL_SIZE: int(4).pipe(z.number().min(1)),
+  PULSELY_DB_POOL_MAX: int(10).pipe(z.number().min(1)),
+  PULSELY_EXPORT_MAX_ROWS: int(1_000_000),
+  PULSELY_EXPORT_TIME_CAP_MS: int(25_000).pipe(z.number().min(1)),
+  PULSELY_EXPORT_MAX_CONCURRENT: int(4).pipe(z.number().min(1)),
+  PULSELY_FHIR_MAX_BODY_BYTES: int(64 * 1024 * 1024),
+  PULSELY_MAX_BODY_BYTES: int(1024 * 1024),
+  PULSELY_READINESS_DRAIN_DELAY_MS: int(0),
+  PULSELY_DRAIN_DEADLINE_MS: int(30_000).pipe(z.number().min(1)),
+  PULSELY_KILL_GRACE_MS: int(1_000),
+  PULSELY_CHART_CACHE_ENTRIES: int(1000).pipe(z.number().min(1)),
+  PULSELY_CHARTS_DIR: z.string().min(1).optional(),
+  PULSELY_PBKDF2_ITERATIONS: int(200_000).pipe(z.number().min(1)),
+  PULSELY_HEADERS_TIMEOUT_MS: int(10_000),
+  PULSELY_REQUEST_TIMEOUT_MS: int(30_000),
+  PULSELY_KEEPALIVE_TIMEOUT_MS: int(5_000),
+  PULSELY_MAX_HEADER_BYTES: int(16 * 1024),
+  PULSELY_TRUSTED_PROXIES: z
+    .string()
+    .default('')
+    .transform((s) =>
+      s
+        .split(',')
+        .map((x) => x.trim())
+        .filter(Boolean),
+    ),
+  PULSELY_QUIET: flag,
+  PULSELY_LAB_ROUTES: flag,
+  PULSELY_LAB_LEAK: z.enum(LEAK_MODES).default('none'),
+  PULSELY_LAB_REASON_GATE: z.enum(REASON_GATES).default('safe'),
+  PULSELY_HEAP_DIR: z.string().min(1).optional(),
+  UV_THREADPOOL_SIZE: int(4).pipe(z.number().min(1).max(1024)),
+});
+export type Config = z.output<typeof EnvSchema>;
+
+export class EnvError extends Error {
+  constructor(readonly problems: string[]) {
+    super(`invalid environment:\n${problems.map((p) => `  - ${p}`).join('\n')}`);
+  }
+}
+
+export function parseEnv(env: NodeJS.ProcessEnv): Config {
+  // An empty value means "not set" (VAR= in a shell or compose file).
+  const present = Object.fromEntries(Object.entries(env).filter(([, v]) => v !== undefined && v !== ''));
+  const known = new Set(Object.keys(EnvSchema.shape));
+  const problems = Object.keys(present)
+    .filter((k) => k.startsWith('PULSELY_') && !known.has(k))
+    .map((k) => `${k}: unknown PULSELY_ variable (typo?)`);
+  const r = EnvSchema.safeParse(present);
+  if (!r.success) problems.push(...r.error.issues.map((i) => `${i.path.map(String).join('.')}: ${i.message}`));
+  if (problems.length || !r.success) throw new EnvError(problems);
+  return r.data;
+}

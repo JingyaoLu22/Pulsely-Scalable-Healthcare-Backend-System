@@ -12,13 +12,14 @@
  *  4. The exit code tells clean (0) from forced (1).
  */
 import type http from 'node:http';
+import { errorMessage } from '../lib/errors.js';
 import type { ServerResponse } from 'node:http';
 
 export type LifecycleState = 'running' | 'draining' | 'closed';
 
-/** Set on responses the drain deadline destroyed, so handlers can audit the true cause. */
-const FORCE_KILLED = Symbol.for('pulsely.lifecycle.forceKilled');
-export const wasForceKilled = (res: ServerResponse): boolean => (res as unknown as Record<symbol, unknown>)[FORCE_KILLED] === true;
+/** Responses the drain deadline destroyed, so handlers can audit the true cause. (A WeakSet, not a symbol property cast onto the response.) */
+const forceKilled = new WeakSet<ServerResponse>();
+export const wasForceKilled = (res: ServerResponse): boolean => forceKilled.has(res);
 
 export interface LifecycleOptions {
   server: http.Server;
@@ -88,7 +89,7 @@ export function createLifecycle(o: LifecycleOptions): Lifecycle {
       try {
         await r.close();
       } catch (err) {
-        o.log(`[shutdown] closing ${r.name} failed: ${(err as Error).message}`);
+        o.log(`[shutdown] closing ${r.name} failed: ${errorMessage(err)}`);
       }
     }
   };
@@ -139,7 +140,7 @@ export function createLifecycle(o: LifecycleOptions): Lifecycle {
           finished = true;
           const killed = inFlight.size;
           for (const res of inFlight) {
-            (res as unknown as Record<symbol, unknown>)[FORCE_KILLED] = true;
+            forceKilled.add(res);
             res.destroy();
           }
           // Let the killed handlers record what happened (audit) before the pool goes,

@@ -1,0 +1,74 @@
+/**
+ * POST /encounters: request and response CONTRACTS (Ch 9 Ex 1), plus the
+ * free-text `reason` gate that Ch 9 Ex 4 attacks with a ReDoS payload.
+ */
+import { z } from 'zod';
+import type { Encounter } from '../domain/encounters.js';
+import { PatientIdSchema } from '../domain/ids.js';
+
+// A "word": letters, digits and common clinical punctuation.
+const W = String.raw`[\p{L}\p{N},.:;'"()/&+#%-]`;
+
+/**
+ * The NAIVE reason check (LAB ONLY): "words separated by single spaces", written the
+ * obvious way, with a quantified group inside a quantifier. On a near-miss like
+ * "aaaa…a!" the engine tries every way to split the run of letters into words:
+ * exponential backtracking, synchronously, on the event loop (Ch 9 Ex 4).
+ */
+export const NAIVE_REASON = new RegExp(String.raw`^(${W}+\s?)*$`, 'u');
+/** The SAME language, unambiguous: each \s forces a word boundary, so matching is linear. */
+export const SAFE_REASON = new RegExp(String.raw`^(?:${W}+(?:\s${W}+)*\s?)$`, 'u');
+
+export const REASON_MAX = 500;
+export type ReasonGate = 'naive' | 'bounded' | 'safe';
+export const REASON_GATES: readonly ReasonGate[] = ['naive', 'bounded', 'safe'];
+
+const msg = 'reason: words separated by single spaces';
+/**
+ * - naive  : catastrophic regex, no length bound (only the 1 MiB body cap)
+ * - bounded: length bound FIRST (`.pipe` stops before the regex runs), same catastrophic regex
+ * - safe   : length bound first + the linear regex (production)
+ */
+export function reasonSchema(gate: ReasonGate) {
+  switch (gate) {
+    case 'naive':
+      return z.string().regex(NAIVE_REASON, msg);
+    case 'bounded':
+      return z.string().min(1).max(REASON_MAX).pipe(z.string().regex(NAIVE_REASON, msg));
+    case 'safe':
+      return z.string().min(1).max(REASON_MAX).pipe(z.string().regex(SAFE_REASON, msg));
+  }
+}
+
+export function createEncounterRequest(gate: ReasonGate = 'safe') {
+  return z.strictObject({
+    patientId: PatientIdSchema,
+    reason: reasonSchema(gate),
+    durationMinutes: z.number().int().min(5).max(480),
+    scheduledFor: z.iso.datetime({ offset: true }),
+  });
+}
+export type CreateEncounterRequest = z.output<ReturnType<typeof createEncounterRequest>>;
+
+export interface EncounterResponse {
+  id: string;
+  patientId: string;
+  reason: string;
+  durationMinutes: number;
+  scheduledFor: string;
+  status: Encounter['status'];
+  createdAt: string;
+}
+
+/** Explicit mapping: a field added to the entity (createdBy, version, …) does NOT leak by default. */
+export function toEncounterResponse(e: Encounter): EncounterResponse {
+  return {
+    id: e.id,
+    patientId: e.patientId,
+    reason: e.reason,
+    durationMinutes: e.durationMinutes,
+    scheduledFor: e.scheduledFor.toISOString(),
+    status: e.status,
+    createdAt: e.createdAt.toISOString(),
+  };
+}

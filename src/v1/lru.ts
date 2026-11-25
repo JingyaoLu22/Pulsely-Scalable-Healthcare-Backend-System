@@ -29,8 +29,8 @@ export class LruCache<K, V> {
     this.map.delete(key);
     this.map.set(key, value);
     if (this.map.size > this.maxEntries) {
-      const oldest = this.map.keys().next().value as K; // least recently used
-      this.map.delete(oldest);
+      const oldest = this.map.keys().next(); // least recently used (Map keeps insertion order)
+      if (!oldest.done) this.map.delete(oldest.value);
     }
   }
 

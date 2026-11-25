@@ -1,0 +1,52 @@
+# BEFORE: the src/ tree at tag chapter-08 (git archive chapter-08 src). Book's raw grep first, then the tool.
+$ grep -rnE '\bas\b|\bany\b|!\.' src/ --include='*.ts' | wc -l
+44
+(the raw grep also matches words in comments and strings, and misses x!) / x![i] and @ts-expect-error)
+
+boundary audit of src/ (15 files with hits)
+  as            25 total ·    0 audited ·   25 UNAUDITED
+  any            3 total ·    0 audited ·    3 UNAUDITED
+  non-null       9 total ·    0 audited ·    9 UNAUDITED
+  ts-suppress    1 total ·    0 audited ·    1 UNAUDITED
+  as const       2 total ·    0 audited ·    2 UNAUDITED
+  risk surface (unaudited as/any/!/ts-suppress): 38
+  XX  non-null    src/v0/app.ts:107  return chart(store, m[1]!, req, options);
+  XX  non-null    src/v0/app.ts:112  const patient = store.getPatient(m[1]!);
+  XX  non-null    src/v0/app.ts:117  const patientId = m[1]!;
+  XX  non-null    src/v0/app.ts:127  if (!store.getPatient(m[1]!)) return json(404, { error: 'patient not found' });
+  XX  non-null    src/v0/app.ts:138  const patientId = m[1]!;
+  XX  as          src/v0/app.ts:221  const input = parsed as Record<string, unknown>;
+  XX  non-null    src/v0/forwarded.ts:80  clientIp = chain[i]!;
+  XX  as          src/v0/http1.ts:150  const [method, target, versionText] = parts as [string, string, string];
+  XX  as          src/v0/main.ts:109  (globalThis as { gc?: () => void }).gc?.();
+  XX  as          src/v0/server.ts:262  options.log(`[error]  ${peer} handler threw: ${(err as Error).stack ?? err}`);
+  XX  as          src/v0/stats.ts:41  if ((err as NodeJS.ErrnoException).code === 'EMFILE') return cachedLimit ?? null;
+  XX  as          src/v0/stats.ts:54  const report = process.report.getReport() as unknown as {
+  XX  as          src/v0/stats.ts:54  const report = process.report.getReport() as unknown as {
+  --  as const    src/v1/app.ts:40  export const PANEL_MODES = ['block', 'chunk', 'worker', 'process'] as const;
+  XX  as          src/v1/app.ts:116  const mode = (url.searchParams.get('mode') ?? o.defaultPanelMode) as PanelMode;
+  XX  non-null    src/v1/app.ts:124  const id = m[1]!;
+  XX  as          src/v1/app.ts:136  if ((err as NodeJS.ErrnoException).code === 'ENOENT') return send(res, { status: 404, body: { error: 'chart no
+  XX  as          src/v1/app.ts:181  const mode = (url.searchParams.get('mode') ?? 'transfer') as FhirMode;
+  XX  ts-suppress src/v1/exports.ts:71  // @ts-expect-error pipeline's overloads don't model a variadic stage array
+  XX  as          src/v1/exports.ts:74  discardConnection = err as Error;
+  XX  as          src/v1/exports.ts:78  : (err as Error).name === 'AbortError'
+  XX  as          src/v1/exports.ts:87  if (!res.destroyed) res.destroy(err as Error);
+  XX  as          src/v1/exports.ts:115  o.log(`[audit-error] ${(err as Error).message}`);
+  --  as const    src/v1/fhir.ts:16  export const FHIR_MODES = ['main', 'clone', 'transfer'] as const;
+  XX  as          src/v1/fhir.ts:35  return buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength) as ArrayBuffer;
+  XX  as          src/v1/lifecycle.ts:21  export const wasForceKilled = (res: ServerResponse): boolean => (res as unknown as Record<symbol, unknown>)[FO
+  XX  as          src/v1/lifecycle.ts:21  export const wasForceKilled = (res: ServerResponse): boolean => (res as unknown as Record<symbol, unknown>)[FO
+  XX  as          src/v1/lifecycle.ts:91  o.log(`[shutdown] closing ${r.name} failed: ${(err as Error).message}`);
+  XX  as          src/v1/lifecycle.ts:142  (res as unknown as Record<symbol, unknown>)[FORCE_KILLED] = true;
+  XX  as          src/v1/lifecycle.ts:142  (res as unknown as Record<symbol, unknown>)[FORCE_KILLED] = true;
+  XX  as          src/v1/lru.ts:32  const oldest = this.map.keys().next().value as K; // least recently used
+  XX  as          src/v1/main.ts:65  const defaultPanelMode = (env.PULSELY_PANEL_MODE ?? 'worker') as PanelMode;
+  XX  as          src/v1/main.ts:67  const leak = (env.PULSELY_LAB_LEAK ?? 'none') as 'none' | 'unbounded-map' | 'buffer';
+  XX  as          src/v1/main.ts:148  const bound = (server.address() as { port: number }).port; // PORT=0 → an ephemeral port
+  XX  non-null    src/v1/offload.ts:51  const exec = idle.pop()!;
+  XX  non-null    src/v1/offload.ts:52  const job = queue.shift()!;
+  XX  any         src/v1/piscina-pool.ts:20  type Task = (arg: any) => unknown;
+  XX  any         src/v1/tasks.ts:13  let bundle: any = input;
+  XX  as          src/v1/tasks.ts:15  else if (ArrayBuffer.isView(input)) bundle = JSON.parse(new TextDecoder().decode(input as Uint8Array));
+  XX  any         src/v1/tasks.ts:19  const entries: any[] = Array.isArray(bundle?.entry) ? bundle.entry : [];

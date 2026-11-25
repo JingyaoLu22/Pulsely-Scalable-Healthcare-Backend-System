@@ -5,9 +5,9 @@
 
 ## Current state
 
-- **Current chapter:** Ch 9 (next)
-- **Last verified checkpoint:** `chapter-08`
-- **Pulsely stage:** **v1 hardened** (`src/v1/`, node:http: streaming audited `/exports/encounters` from a pg cursor with row/time/concurrency caps; AsyncLocalStorage request context; bounded LRU chart cache; piscina CPU pool with zero-copy FHIR bundle hand-off; graceful-shutdown state machine per ADR-008; /panel, /patient/:id, /metrics; delegates all v0 routes to v0's createApp). v0 complete: raw `node:net` server, hand-parsed HTTP/1.1, in-memory store, three-meter stats, readiness-flip drain, TCP backpressure, TLS on the internal hop; behind an Envoy edge (TLS 1.3, h2/h3, L7 round-robin, active readiness checks, re-encryption)
+- **Current chapter:** Ch 10 (next)
+- **Last verified checkpoint:** `chapter-09`
+- **Pulsely stage:** **v1 with a typed perimeter** (Ch 9: zod parse gate on every edge: bodies, query params, env at boot (exit 78), FHIR payloads; `POST /encounters` + `POST /claims` with request/response DTOs and branded domain types; vitals gated; 0 unaudited `as`/`any`/`!` in src, enforced by a ratchet test) and hardened (`src/v1/`, node:http: streaming audited `/exports/encounters` from a pg cursor with row/time/concurrency caps; AsyncLocalStorage request context; bounded LRU chart cache; piscina CPU pool with zero-copy FHIR bundle hand-off; graceful-shutdown state machine per ADR-008; /panel, /patient/:id, /metrics; delegates all v0 routes to v0's createApp). v0 complete: raw `node:net` server, hand-parsed HTTP/1.1, in-memory store, three-meter stats, readiness-flip drain, TCP backpressure, TLS on the internal hop; behind an Envoy edge (TLS 1.3, h2/h3, L7 round-robin, active readiness checks, re-encryption)
 - **Lab services required right now:** Docker (Linux lab containers for OS-level experiments: `labs/ch03/Dockerfile`, `labs/ch04/Dockerfile` with JDK 25 + Node 26); **lab Postgres** (`infrastructure/lab/compose.yaml`, `127.0.0.1:5433`, seeded by `db/lab/ch08_*.sql`; the host's 5432 is the user's Postgres.app, leave it alone)
 
 ## Chapter status
@@ -23,7 +23,7 @@
 | 06 | Networking II: TLS, HTTP, Proxies | ✅ done | `chapter-06` | 57/57 vitest; edge verified (redirect, h2/h3, RR, XFF, 0 plaintext on internal hop); rolling deploy 1.14 M req / 0 errors; TLS 1.3 1 RTT vs 1.2 2 RTT; HOL 2% loss h1.1 1.3 s / h2 9.0 s / h3 0.66 s; cache leak reproduced and closed | ADR-006 (amends ADR-002) |
 | 07 | Node Event Loop & libuv | ✅ done | `chapter-07` | 70/70 vitest (incl. black-box blast-radius); ordering 200× (top-level flip 12.5%); /healthz p50 3.6 ms → 1.5 s under /panel load; fixes: chunk 4.9 rps, worker 18.3, process 18.0; pool 4→8: p50 182→131 ms | v1 on node:http; lag metric corrected for resolution |
 | 08 | Streams, Memory, Workers, Shutdown | ✅ done | `chapter-08` | 82/82 vitest (3×); 5M-row export flat at 85–87 MB RSS for 157 s in a 512 MB container, naive OOM exit 133 (V8) / 137 (kernel); SIGTERM under 16 concurrent exports: 0 dropped, `drained N request(s) in M ms`, every export audited; Map leak +14.5 MB/3k req → LRU flat; Buffer leak in external only; transfer: loop p99 208 → 4.3 ms, chart p99 309 → 21 ms, clone trap 622 ms | ADR-008; Postgres borrowed on credit; 2 shutdown bugs found + regression-tested |
-| 09 | TypeScript & JVM Contrast | pending | | | |
+| 09 | TypeScript & JVM Contrast | ✅ done | `chapter-09` | 113/113 vitest (3×) + typecheck proofs (`@ts-expect-error` fails if the brand is removed); audit risk surface 38 → 0; ReDoS 29-byte payload: unrelated p99 1,476 ms (naive) / 1,628 ms (length-bounded) → 5.6 ms (bound + linear regex); 10k in flight: pool-200 p50 2.6 s, platform threads 10,029 / 1.17 GB, virtual 40 threads, Node 7 | ADR-009; zod 4.6.7; book erratum `"150.00"*2` is 300 |
 | 10 | APIs as Contracts: REST | pending | | | |
 | 11 | Versioning, Pagination, Validation, Rate Limiting | pending | | | |
 | 12 | GraphQL, gRPC, Webhooks | pending | | | |
@@ -105,11 +105,15 @@ Deliberate v0 limitations, each with the chapter that resolves it:
 - No authN/authZ/audit/tenancy → Ch 13/14, 32, 34. Vital field types unchecked → Ch 9.
 - Ad-hoc `{error}` bodies → Ch 10 (problem+json). `Transfer-Encoding: chunked` → 501 until Ch 7 (`node:http`).
 - ~~Output backpressure ignored~~ fixed in Ch 5. No max-connections cap (fd limit is the cap; fd watchdog warns at 80%) → Ch 4/29.
+- v1's env is parsed at boot: unknown `PULSELY_*` names are fatal (exit 78). v0 keeps its own lenient env helpers (Part I artifact).
 - v0 bodies are buffered with `Buffer.concat` per chunk (O(n²)); kept as the Part I artifact. v1 collects chunks once and streams exports (Ch 8).
 - ~~v1's offload pools are minimal~~ piscina (bounded queue) in Ch 8; task timeouts / load shedding → Ch 30/33.
 - The Ch 6 edge still routes to v0, not v1: v1 has no TLS listener (ADR-006 requires re-encryption) → switch the edge to the Express service in Ch 13.
 - Export audit is best-effort (logged, not retried) → outbox, Ch 34. Exports > 1M rows / 25 s are refused/truncated → async jobs, Ch 26. Export concurrency cap is per process → Ch 11/21.
-- ADR-008 assumes `Idempotency-Key` on non-idempotent writes (`POST /claims`) → Ch 10, semantics Ch 25.
+- ADR-008 assumes `Idempotency-Key` on non-idempotent writes (`POST /claims` exists since Ch 9, without one) → Ch 10, semantics Ch 25.
+- Ch 9 errors are ad hoc `{ error, issues }`; wrong methods on /encounters and /claims → 404 not 405 → Ch 10 (problem+json, method semantics).
+- Encounters/claims are in memory per process; claims not yet limited to signed encounters (no lifecycle endpoints) → Ch 10/16+.
+- The boundary audit is lexical: library `any` (pg rows, `piscina.run<T>`, `JSON.parse` before assignment) is invisible; typescript-eslint doesn't support TS 7 yet → revisit when it does (Ch 35 testing/quality).
 - `SIGUSR2` heap snapshots are always enabled (owner-only files, outside the repo) → gate in Ch 31/34.
 
 ## ADR index
@@ -119,6 +123,7 @@ Deliberate v0 limitations, each with the chapter that resolves it:
 | [ADR-002](docs/adr/ADR-002-terminate-tls-at-reverse-proxy.md) | Terminate TLS at a reverse proxy | 2 | Accepted, amended by ADR-006 |
 | [ADR-006](docs/adr/ADR-006-edge-tls-termination-with-re-encryption.md) | Edge TLS termination with re-encryption to upstream | 6 | Accepted (implemented) |
 | [ADR-008](docs/adr/ADR-008-graceful-shutdown-and-connection-draining.md) | Graceful-shutdown & connection-draining policy | 8 | Accepted (process side implemented + validated; platform wiring Ch 36) |
+| [ADR-009](docs/adr/ADR-009-type-the-api-boundary-and-validate-at-runtime.md) | Type the API boundary, validate at runtime | 9 | Accepted (implemented; ratchet-enforced) |
 
 ## Session log
 
@@ -131,3 +136,8 @@ Deliberate v0 limitations, each with the chapter that resolves it:
   (listener order crash; audit row lost on forced kill), both fixed with
   regression tests. Decision: the edge stays on v0 until the Ch 13 Express
   service. Heap snapshots are kept out of the repo.
+- **2026-11-25 (Ch 9):** zod added (schema-first gate). typescript-eslint
+  can't run on TS 7, so the book's lint ban became `labs/tools/boundary-audit.ts`
+  plus a ratchet test. The audit tool had a false negative (fixed, tested,
+  baseline regenerated from `git archive chapter-08`). Book erratum found:
+  `"150.00" * 2` is 300, not NaN. Ex 3 measured in the ch04 container (JDK 25).

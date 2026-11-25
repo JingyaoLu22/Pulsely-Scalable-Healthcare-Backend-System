@@ -1,0 +1,23 @@
+good                         OK {"cents":15000,"units":2,"id":"3f1c2a8e-9b7d-4c1e-8f2a-1b2c3d4e5f60"}
+stringy cents                FAIL [{"path":["cents"],"code":"invalid_type","msg":"Invalid input: expected number, received string"}]
+stringy units "2"            OK {"cents":15000,"units":2,"id":"3f1c2a8e-9b7d-4c1e-8f2a-1b2c3d4e5f60"}
+units "abc"                  FAIL [{"path":["units"],"code":"invalid_type","msg":"Invalid input: expected number, received NaN"}]
+units "" (coerce→0)          FAIL [{"path":["units"],"code":"too_small","msg":"Too small: expected number to be >=1"}]
+units null (coerce→0)        FAIL [{"path":["units"],"code":"too_small","msg":"Too small: expected number to be >=1"}]
+units true (coerce→1!)       OK {"cents":15000,"units":1,"id":"3f1c2a8e-9b7d-4c1e-8f2a-1b2c3d4e5f60"}
+extra role                   FAIL [{"path":[],"code":"unrecognized_keys","msg":"Unrecognized key: \"role\""}]
+__proto__ key                FAIL [{"path":[],"code":"unrecognized_keys","msg":"Unrecognized key: \"__proto__\""}]
+coerce on cents "150.00" → {"success":true,"data":150}
+pipe stops after max: ["too_big"]
+
+units input        book z.coerce          Pulsely strictUnits
+2                  OK 2                   OK 2
+"2"                OK 2                   OK 2
+true               OK 1                   FAIL
+"0x10"             OK 16                  FAIL
+"1e2"              OK 100                 FAIL
+" 2 "              OK 2                   FAIL
+"2.0"              OK 2                   FAIL
+[3]                OK 3                   FAIL
+""                 FAIL                   FAIL
+null               FAIL                   FAIL

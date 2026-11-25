@@ -8,10 +8,12 @@
  *  - No audit trail of who read which chart.
  *  - No tenancy: every caller sees every patient.
  * Durable state arrives in Part IV (Ch 15+); audit in Ch 34; tenancy in Ch 32.
+ * (Since Ch 9, vitals are parse-gated before they get here: see vitals.ts.)
  *
  * All data is SYNTHETIC. The accented names are deliberate: they exercise the
  * UTF-8 Content-Length invariant (Ch 2 §4).
  */
+import type { VitalReading } from './vitals.js';
 
 export interface Patient {
   id: string;
@@ -20,21 +22,19 @@ export interface Patient {
   birthDate: string;
 }
 
-export interface Vital {
+/** A stored vital: a PARSED reading (Ch 9: no more `unknown` fields) plus server-owned fields. */
+export type Vital = VitalReading & {
   id: string;
   patientId: string;
-  /** v0 stores whatever the client sent here without checking its type. Ch 9 adds the parse gate. */
-  type: unknown;
-  value: unknown;
-  unit: unknown;
   /** Server-owned: taken from our clock, never from the client (Ch 1 authority invariant). */
   recordedAt: string;
-}
+};
 
 export interface Store {
   getPatient(id: string): Patient | undefined;
   listVitals(patientId: string): Vital[];
-  addVital(patientId: string, input: { type: unknown; value: unknown; unit: unknown }): Vital;
+  /** Takes only a parsed reading: the type is the gate's output. */
+  addVital(patientId: string, reading: VitalReading): Vital;
 }
 
 const SYNTHETIC_PATIENTS: Patient[] = [
@@ -51,15 +51,8 @@ export function createStore(now: () => Date = () => new Date()): Store {
   return {
     getPatient: (id) => patients.get(id),
     listVitals: (patientId) => [...(vitals.get(patientId) ?? [])],
-    addVital(patientId, input) {
-      const vital: Vital = {
-        id: `v-${nextVital++}`,
-        patientId,
-        type: input.type,
-        value: input.value,
-        unit: input.unit,
-        recordedAt: now().toISOString(),
-      };
+    addVital(patientId, reading) {
+      const vital: Vital = { ...reading, id: `v-${nextVital++}`, patientId, recordedAt: now().toISOString() };
       const list = vitals.get(patientId) ?? [];
       list.push(vital);
       vitals.set(patientId, list);

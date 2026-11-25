@@ -1,0 +1,15 @@
+# AFTER: src/ at the chapter-09 commit. Same tool (labs/tools/boundary-audit.ts); the ratchet test (tests/labs/boundary-audit.test.ts) keeps it at 0.
+$ grep -rnE '\bas\b|\bany\b|!\.' src/ --include='*.ts' | wc -l
+28
+(raw grep: now matches only prose in comments, e.g. 'as soon as', and the 3 'as const')
+
+boundary audit of src/ (2 files with hits)
+  as             0 total ·    0 audited ·    0 UNAUDITED
+  any            0 total ·    0 audited ·    0 UNAUDITED
+  non-null       0 total ·    0 audited ·    0 UNAUDITED
+  ts-suppress    0 total ·    0 audited ·    0 UNAUDITED
+  as const       3 total ·    0 audited ·    3 UNAUDITED
+  risk surface (unaudited as/any/!/ts-suppress): 0
+  --  as const    src/v1/env.ts:23  export const PANEL_MODES = ['block', 'chunk', 'worker', 'process'] as const;
+  --  as const    src/v1/env.ts:25  export const LEAK_MODES = ['none', 'unbounded-map', 'buffer'] as const;
+  --  as const    src/v1/fhir.ts:16  export const FHIR_MODES = ['main', 'clone', 'transfer'] as const;

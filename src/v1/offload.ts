@@ -48,8 +48,9 @@ function createPool(kind: OffloadPool['kind'], size: number, spawnExecutor: () =
 
   const dispatch = () => {
     while (idle.length && queue.length) {
-      const exec = idle.pop()!;
-      const job = queue.shift()!;
+      const exec = idle.pop();
+      const job = queue.shift();
+      if (exec === undefined || job === undefined) throw new Error('offload dispatch invariant violated'); // the loop condition guarantees both
       const id = nextId++;
       inFlight.set(id, { exec, job });
       exec.send(id, job.arg);

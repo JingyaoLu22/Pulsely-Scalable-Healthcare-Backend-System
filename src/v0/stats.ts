@@ -11,6 +11,8 @@
  * Linux additionally exposes /proc/self/status (VmRSS, VmSize, FDSize, Threads),
  * the exact fields the book's exercise reads.
  */
+import { z } from 'zod';
+import { errnoCode } from '../lib/errors.js';
 import fs from 'node:fs';
 
 export interface ProcessStats {
@@ -38,7 +40,7 @@ export function countOpenFds(): number | null {
     } catch (err) {
       // Counting fds needs an fd. If the table is full, the failure IS the
       // measurement: we are at the limit (learned the hard way in Ch 3 Ex 2).
-      if ((err as NodeJS.ErrnoException).code === 'EMFILE') return cachedLimit ?? null;
+      if (errnoCode(err) === 'EMFILE') return cachedLimit ?? null;
       /* otherwise try the next location */
     }
   }
@@ -47,14 +49,15 @@ export function countOpenFds(): number | null {
 
 let cachedLimit: number | null | undefined;
 
+const ReportLimits = z.object({ userLimits: z.object({ open_files: z.object({ soft: z.union([z.number(), z.string()]) }) }) });
+
 /** The soft RLIMIT_NOFILE. Read once and cached (it doesn't change at runtime here). */
 export function fdSoftLimit(): number | null {
   if (cachedLimit !== undefined) return cachedLimit;
   try {
-    const report = process.report.getReport() as unknown as {
-      userLimits?: { open_files?: { soft?: number | string } };
-    };
-    const soft = report.userLimits?.open_files?.soft;
+    // getReport() is typed `object`: PARSE the one field we need instead of asserting a shape
+    const parsed = ReportLimits.safeParse(process.report.getReport());
+    const soft = parsed.success ? parsed.data.userLimits.open_files.soft : undefined;
     cachedLimit = typeof soft === 'number' ? soft : soft === 'unlimited' ? Infinity : null;
   } catch {
     cachedLimit = null;

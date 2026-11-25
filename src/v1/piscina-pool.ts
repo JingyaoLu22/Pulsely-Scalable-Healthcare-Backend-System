@@ -16,8 +16,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { Piscina, move } from 'piscina';
 
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-type Task = (arg: any) => unknown;
+/** Any one-argument function: `never` is the parameter type every such function accepts (contravariance), no `any` needed. */
+type Task = (arg: never) => unknown;
 
 export interface CpuPool {
   /** Run a named task. Its argument is STRUCTURED-CLONED into the worker (a deep copy). */

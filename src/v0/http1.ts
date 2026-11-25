@@ -147,7 +147,7 @@ function parseRequestLine(line: string): { method: string; target: string; versi
   if (parts.length !== 3 || parts.some((p) => p.length === 0)) {
     throw new HttpError(400, 'malformed request line');
   }
-  const [method, target, versionText] = parts as [string, string, string];
+  const [method = '', target = '', versionText = ''] = parts; // exactly 3 non-empty parts (checked above): no assertion needed
   if (!TOKEN.test(method)) throw new HttpError(400, 'invalid method');
   if (!ORIGIN_FORM.test(target)) throw new HttpError(400, 'invalid request target');
 

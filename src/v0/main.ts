@@ -106,7 +106,7 @@ server.listen(port, host, () => {
 process.on('SIGUSR2', () => {
   // Measurement aid: under `node --expose-gc`, collect garbage first so a
   // per-connection delta of a few KB isn't buried in uncollected garbage.
-  (globalThis as { gc?: () => void }).gc?.();
+  globalThis.gc?.(); // @types/node declares `gc` as possibly undefined: no cast needed
   console.log(`[stats] ${statsLine()}`);
 });
 const statsEvery = intFromEnv('PULSELY_STATS_INTERVAL_MS', 0);

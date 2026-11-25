@@ -66,6 +66,7 @@ distributed (V) → secured and operable (VI) → shipped (VII) → capstone (VI
 ### Ch 9: TypeScript for Backend & the JVM Concurrency Contrast
 - **Book:** DTOs + parse-don't-validate (`ValidatedClaim` brand, zod `.strict()`, reject `"150.00"`); `as`/`any`/`!` boundary audit; Java/Spring thread-per-request sketch + comparison; block-the-loop (ReDoS) demo → fix; **ADR-009**.
 - **New tech:** zod; Java comparison code.
+- **Decided:** zod 4 strict objects + brands; money never coerced, counts via a digit-string union (not `z.coerce.number()`); env parsed at boot (exit 78); lint ban replaced by an audit tool + ratchet test (typescript-eslint lacks TS 7 support); Ex 3 measured with a JDK-only `HttpServer` (Spring as a sketch).
 
 ## Part III: APIs as contracts (v1)
 

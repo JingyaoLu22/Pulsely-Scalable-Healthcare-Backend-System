@@ -32,5 +32,5 @@ export async function analyzeFhirBundle(body: Buffer, mode: FhirMode, pool: CpuP
 /** A transferable ArrayBuffer holding exactly `buf` (copy only if `buf` is a view into a larger/shared slab). */
 function exactArrayBuffer(buf: Buffer): ArrayBuffer {
   if (buf.byteOffset === 0 && buf.byteLength === buf.buffer.byteLength && buf.buffer instanceof ArrayBuffer) return buf.buffer;
-  return buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength) as ArrayBuffer;
+  return new Uint8Array(buf).buffer; // one copy of exactly the view's bytes, into a fresh (unshared) ArrayBuffer
 }
