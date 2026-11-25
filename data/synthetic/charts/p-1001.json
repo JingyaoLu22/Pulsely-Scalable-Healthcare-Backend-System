@@ -1,0 +1,209 @@
+{
+  "_synthetic": "SYNTHETIC DATA. Not a real patient.",
+  "patient": {
+    "id": "p-1001",
+    "mrn": "MRN-000001",
+    "name": "José Muñoz",
+    "birthDate": "1958-03-14"
+  },
+  "problems": [
+    "E11.9 type 2 diabetes",
+    "I10 hypertension"
+  ],
+  "encounters": [
+    {
+      "id": "e-p-1001-1",
+      "date": "2026-01-15",
+      "kind": "annual",
+      "note": "Synthetic progress note 1 for José Muñoz."
+    },
+    {
+      "id": "e-p-1001-2",
+      "date": "2026-02-15",
+      "kind": "follow-up",
+      "note": "Synthetic progress note 2 for José Muñoz."
+    },
+    {
+      "id": "e-p-1001-3",
+      "date": "2026-03-15",
+      "kind": "follow-up",
+      "note": "Synthetic progress note 3 for José Muñoz."
+    },
+    {
+      "id": "e-p-1001-4",
+      "date": "2026-04-15",
+      "kind": "annual",
+      "note": "Synthetic progress note 4 for José Muñoz."
+    },
+    {
+      "id": "e-p-1001-5",
+      "date": "2026-05-15",
+      "kind": "follow-up",
+      "note": "Synthetic progress note 5 for José Muñoz."
+    },
+    {
+      "id": "e-p-1001-6",
+      "date": "2026-06-15",
+      "kind": "follow-up",
+      "note": "Synthetic progress note 6 for José Muñoz."
+    },
+    {
+      "id": "e-p-1001-7",
+      "date": "2026-07-15",
+      "kind": "annual",
+      "note": "Synthetic progress note 7 for José Muñoz."
+    },
+    {
+      "id": "e-p-1001-8",
+      "date": "2026-08-15",
+      "kind": "follow-up",
+      "note": "Synthetic progress note 8 for José Muñoz."
+    },
+    {
+      "id": "e-p-1001-9",
+      "date": "2026-09-15",
+      "kind": "follow-up",
+      "note": "Synthetic progress note 9 for José Muñoz."
+    },
+    {
+      "id": "e-p-1001-10",
+      "date": "2026-10-15",
+      "kind": "annual",
+      "note": "Synthetic progress note 10 for José Muñoz."
+    },
+    {
+      "id": "e-p-1001-11",
+      "date": "2026-11-15",
+      "kind": "follow-up",
+      "note": "Synthetic progress note 11 for José Muñoz."
+    },
+    {
+      "id": "e-p-1001-12",
+      "date": "2026-12-15",
+      "kind": "follow-up",
+      "note": "Synthetic progress note 12 for José Muñoz."
+    }
+  ],
+  "labs": [
+    {
+      "code": "2823-3",
+      "name": "potassium",
+      "value": 3.5,
+      "date": "2026-01-01"
+    },
+    {
+      "code": "2345-7",
+      "name": "glucose",
+      "value": 4.2,
+      "date": "2026-02-01"
+    },
+    {
+      "code": "4548-4",
+      "name": "HbA1c",
+      "value": 4.9,
+      "date": "2026-03-01"
+    },
+    {
+      "code": "2823-3",
+      "name": "potassium",
+      "value": 5.6,
+      "date": "2026-04-01"
+    },
+    {
+      "code": "2345-7",
+      "name": "glucose",
+      "value": 6.3,
+      "date": "2026-05-01"
+    },
+    {
+      "code": "4548-4",
+      "name": "HbA1c",
+      "value": 4,
+      "date": "2026-06-01"
+    },
+    {
+      "code": "2823-3",
+      "name": "potassium",
+      "value": 4.7,
+      "date": "2026-07-01"
+    },
+    {
+      "code": "2345-7",
+      "name": "glucose",
+      "value": 5.4,
+      "date": "2026-08-01"
+    },
+    {
+      "code": "4548-4",
+      "name": "HbA1c",
+      "value": 6.1,
+      "date": "2026-09-01"
+    },
+    {
+      "code": "2823-3",
+      "name": "potassium",
+      "value": 3.8,
+      "date": "2026-10-01"
+    },
+    {
+      "code": "2345-7",
+      "name": "glucose",
+      "value": 4.5,
+      "date": "2026-11-01"
+    },
+    {
+      "code": "4548-4",
+      "name": "HbA1c",
+      "value": 5.2,
+      "date": "2026-12-01"
+    },
+    {
+      "code": "2823-3",
+      "name": "potassium",
+      "value": 5.9,
+      "date": "2026-01-01"
+    },
+    {
+      "code": "2345-7",
+      "name": "glucose",
+      "value": 3.6,
+      "date": "2026-02-01"
+    },
+    {
+      "code": "4548-4",
+      "name": "HbA1c",
+      "value": 4.3,
+      "date": "2026-03-01"
+    },
+    {
+      "code": "2823-3",
+      "name": "potassium",
+      "value": 5,
+      "date": "2026-04-01"
+    },
+    {
+      "code": "2345-7",
+      "name": "glucose",
+      "value": 5.7,
+      "date": "2026-05-01"
+    },
+    {
+      "code": "4548-4",
+      "name": "HbA1c",
+      "value": 6.4,
+      "date": "2026-06-01"
+    },
+    {
+      "code": "2823-3",
+      "name": "potassium",
+      "value": 4.1,
+      "date": "2026-07-01"
+    },
+    {
+      "code": "2345-7",
+      "name": "glucose",
+      "value": 4.8,
+      "date": "2026-08-01"
+    }
+  ]
+}

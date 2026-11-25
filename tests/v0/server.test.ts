@@ -150,6 +150,9 @@ describe('Pulsely v0 over a real socket', () => {
     const stream = setInterval(() => c.socket.write(Buffer.alloc(16 * 1024)), 20);
     try {
       await c.waitForClose(1500);
+      // the CLIENT can see the close a tick before the server's 'close' handler
+      // runs (same process, two sockets), so wait for the server-side count
+      for (let i = 0; i < 50 && pulsely.openConnections() > 0; i++) await new Promise((r) => setTimeout(r, 10));
       expect(pulsely.openConnections()).toBe(0);
     } finally {
       clearInterval(stream);

@@ -1,0 +1,12 @@
+PANEL block    rps=4.7 p50=1643.47ms p99=3071.13ms completed=56
+PROC  block    cpu (server+children, 2 s window)=100% of one core | server rss=69MB threads=7 | children n=0 rss=0MB
+block    under load healthz n= 37 p50= 6027.8 p99=10861.4 max=10861.4 ms | 1s-probe failures=37 | loop-lag p99 per window: median=1638.36 max=1638.36 ms
+PANEL chunk    rps=4.85 p50=1647.45ms p99=1658.69ms completed=56
+PROC  chunk    cpu (server+children, 2 s window)=101% of one core | server rss=71MB threads=7 | children n=0 rss=0MB
+chunk    under load healthz n= 37 p50=    1.9 p99=    3.3 max=    3.3 ms | 1s-probe failures=0 | loop-lag p99 per window: median=1.27 max=1.6 ms
+PANEL worker   rps=18.3 p50=433.63ms p99=454.67ms completed=191
+PROC  worker   cpu (server+children, 2 s window)=403% of one core | server rss=101MB threads=11 | children n=0 rss=0MB
+worker   under load healthz n= 38 p50=    1.6 p99=    3.9 max=    3.9 ms | 1s-probe failures=0 | loop-lag p99 per window: median=5.27 max=6.74 ms
+PANEL process  rps=18.03 p50=443.62ms p99=460.33ms completed=188
+PROC  process  cpu (server+children, 2 s window)=402% of one core | server rss=64MB threads=7 | children n=4 rss=211MB
+process  under load healthz n= 38 p50=    1.7 p99=    2.6 max=    2.6 ms | 1s-probe failures=0 | loop-lag p99 per window: median=5.22 max=5.35 ms

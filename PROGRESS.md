@@ -5,9 +5,9 @@
 
 ## Current state
 
-- **Current chapter:** Ch 7 (next; Part II begins)
-- **Last verified checkpoint:** `chapter-06` (**Part I complete, v0 complete**)
-- **Pulsely stage:** v0 complete: raw `node:net` server, hand-parsed HTTP/1.1, in-memory store, three-meter stats, readiness-flip drain, TCP backpressure, TLS on the internal hop; behind an Envoy edge (TLS 1.3, h2/h3, L7 round-robin, active readiness checks, re-encryption)
+- **Current chapter:** Ch 8 (next)
+- **Last verified checkpoint:** `chapter-07`
+- **Pulsely stage:** **v1 begun** (`src/v1/`, node:http: /panel with block/chunk/worker/process, /patient/:id, /metrics loop lag; delegates all v0 routes to v0's createApp). v0 complete: raw `node:net` server, hand-parsed HTTP/1.1, in-memory store, three-meter stats, readiness-flip drain, TCP backpressure, TLS on the internal hop; behind an Envoy edge (TLS 1.3, h2/h3, L7 round-robin, active readiness checks, re-encryption)
 - **Lab services required right now:** Docker (Linux lab containers for OS-level experiments: `labs/ch03/Dockerfile`, `labs/ch04/Dockerfile` with JDK 25 + Node 26)
 
 ## Chapter status
@@ -21,7 +21,7 @@
 | 04 | I/O & Concurrency Models | ✅ done | `chapter-04` | 40/40 vitest; 4 exercises measured vs a Java blocking server (stall: v0 unaffected, pool-32 → 0 rps at 32 devices; 20/20 frozen by one blocker; 7 vs 5,026 threads; 33 vs 201 rps CPU-bound; pool waves of 4) | labs only, v0 unchanged |
 | 05 | Networking I: IP, TCP/UDP, DNS | ✅ done | `chapter-05` | 45/45 vitest; pcaps annotated (handshake, FIN, TIME_WAIT side); mock DNS hierarchy (86/21/1 ms cold/delegated/cached); /22 math verified; backpressure 370 MB vs 66 MB, v0 247 MB → 69 MB | v0 now honours write()===false |
 | 06 | Networking II: TLS, HTTP, Proxies | ✅ done | `chapter-06` | 57/57 vitest; edge verified (redirect, h2/h3, RR, XFF, 0 plaintext on internal hop); rolling deploy 1.14 M req / 0 errors; TLS 1.3 1 RTT vs 1.2 2 RTT; HOL 2% loss h1.1 1.3 s / h2 9.0 s / h3 0.66 s; cache leak reproduced and closed | ADR-006 (amends ADR-002) |
-| 07 | Node Event Loop & libuv | pending | | | |
+| 07 | Node Event Loop & libuv | ✅ done | `chapter-07` | 70/70 vitest (incl. black-box blast-radius); ordering 200× (top-level flip 12.5%); /healthz p50 3.6 ms → 1.5 s under /panel load; fixes: chunk 4.9 rps, worker 18.3, process 18.0; pool 4→8: p50 182→131 ms | v1 on node:http; lag metric corrected for resolution |
 | 08 | Streams, Memory, Workers, Shutdown | pending | | | |
 | 09 | TypeScript & JVM Contrast | pending | | | |
 | 10 | APIs as Contracts: REST | pending | | | |
@@ -68,6 +68,7 @@ npm test                 # all tests
 npm run typecheck
 npm run start:v0         # Pulsely v0 on 0.0.0.0:3000 (env: PORT, HOST, PULSELY_*_TIMEOUT_MS, PULSELY_MAX_BODY_BYTES, PULSELY_QUIET=1,
                          #   PULSELY_GRACEFUL=0, PULSELY_DRAIN_TIMEOUT_MS, PULSELY_STATS_INTERVAL_MS; kill -USR2 <pid> for stats)
+npm run start:v1         # Pulsely v1 on 0.0.0.0:3100 (node:http; PULSELY_PANEL_MODE, PULSELY_PANEL_ITERATIONS, UV_THREADPOOL_SIZE)
 npm run build            # plain JS in dist/ (runs on bare node, e.g. in the Linux lab container)
 node dist/labs/tools/loadgen.js <hold|load|upload|stream> ...   # raw-socket load generator
 curl -s localhost:3000/patients/p-1001
@@ -96,6 +97,8 @@ Deliberate v0 limitations, each with the chapter that resolves it:
 - Ad-hoc `{error}` bodies → Ch 10 (problem+json). `Transfer-Encoding: chunked` → 501 until Ch 7 (`node:http`).
 - ~~Output backpressure ignored~~ fixed in Ch 5. No max-connections cap (fd limit is the cap; fd watchdog warns at 80%) → Ch 4/29.
 - Bodies buffered whole with `Buffer.concat` per chunk (O(n²), garbage amplification) → streaming in Ch 8.
+- v1's offload pools are minimal (unbounded queue, no task timeouts) → piscina in Ch 8; load shedding Ch 30/33.
+- The Ch 6 edge still routes to v0, not v1 → move v1 behind the edge with the full shutdown policy (Ch 8).
 
 ## ADR index
 
