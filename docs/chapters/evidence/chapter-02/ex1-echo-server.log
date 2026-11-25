@@ -1,0 +1,10 @@
+echo server listening on 0.0.0.0:4000 (pid 6984)
+[accept] 127.0.0.1:51910 → 127.0.0.1:4000  (open=1)
+[data]   127.0.0.1:51910 → 127.0.0.1:4000  15 bytes
+[end]    127.0.0.1:51910 → 127.0.0.1:4000  peer finished sending
+[close]  127.0.0.1:51910 → 127.0.0.1:4000  hadError=false (open=0)
+[accept] 127.0.0.1:51912 → 127.0.0.1:4000  (open=1)
+[data]   127.0.0.1:51912 → 127.0.0.1:4000  10 bytes
+[data]   127.0.0.1:51912 → 127.0.0.1:4000  9 bytes
+[end]    127.0.0.1:51912 → 127.0.0.1:4000  peer finished sending
+[close]  127.0.0.1:51912 → 127.0.0.1:4000  hadError=false (open=0)

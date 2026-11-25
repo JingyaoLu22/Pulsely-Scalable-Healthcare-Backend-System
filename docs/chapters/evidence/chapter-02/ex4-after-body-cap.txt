@@ -1,0 +1,9 @@
+$ curl -s -i -X POST -H 'Content-Length: 5000000000' --max-time 3 http://localhost:3000/patients/p-1001/vitals | cat -v   # body cap (64 KiB here); no body bytes are sent
+HTTP/1.1 413 Content Too Large^M
+Date: Wed, 25 Nov 2026 18:55:21 GMT^M
+Content-Type: application/json^M
+Content-Length: 65^M
+Connection: close^M
+^M
+{"error":"body of 5000000000 bytes exceeds the 65536-byte limit"}
+curl exit: 0

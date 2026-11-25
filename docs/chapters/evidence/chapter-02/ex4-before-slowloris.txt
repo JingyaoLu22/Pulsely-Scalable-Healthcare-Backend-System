@@ -1,0 +1,2 @@
++0.00s sent request line; now trickling one header byte per second, never sending the blank line
++8.00s outcome: connection STILL HELD after 8s (CPU ~0, one fd pinned)

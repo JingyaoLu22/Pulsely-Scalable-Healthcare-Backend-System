@@ -2,6 +2,7 @@ node_modules/
 dist/
 coverage/
 *.log
+!docs/chapters/evidence/**/*.log
 .DS_Store
 .env
 .env.*

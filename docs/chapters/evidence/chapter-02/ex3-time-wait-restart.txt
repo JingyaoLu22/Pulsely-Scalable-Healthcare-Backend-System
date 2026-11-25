@@ -1,0 +1,17 @@
+# v0 was the ACTIVE closer (Connection: close) for 5 requests → its side sits in TIME_WAIT
+$ netstat -an -p tcp | grep "127.0.0.1.3000 " | grep TIME_WAIT
+tcp4       0      0  127.0.0.1.52136        127.0.0.1.3000         TIME_WAIT  
+tcp4       0      0  127.0.0.1.3000         127.0.0.1.52137        TIME_WAIT  
+tcp4       0      0  127.0.0.1.3000         127.0.0.1.52138        TIME_WAIT  
+tcp4       0      0  127.0.0.1.3000         127.0.0.1.52139        TIME_WAIT  
+tcp4       0      0  127.0.0.1.3000         127.0.0.1.52140        TIME_WAIT  
+$ pkill -f src/v0/main.ts && npx tsx src/v0/main.ts   # immediate restart while TIME_WAIT entries still exist
+Pulsely v0 listening on 0.0.0.0:3000 (pid 7589)
+limits: {"maxHeaderBytes":16384,"maxBodyBytes":1048576,"headersTimeoutMs":10000,"requestTimeoutMs":30000,"keepAliveTimeoutMs":5000}
+$ netstat -an -p tcp | grep "127.0.0.1.3000 " | grep -c TIME_WAIT
+5
+$ curl -s http://127.0.0.1:3000/
+[accept] 127.0.0.1:52141 (open=1)
+[req]    127.0.0.1:52141 GET / → 200
+{"service":"pulsely","version":0}[close]  127.0.0.1:52141 (open=0)
+

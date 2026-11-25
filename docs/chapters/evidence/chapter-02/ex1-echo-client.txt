@@ -1,0 +1,4 @@
+$ printf "hello pulsely\r\n" | nc -w 1 localhost 4000
+hello pulsely
+$ (printf "part one, "; sleep 0.5; printf "part two\n") | nc -w 1 localhost 4000
+part one, part two

@@ -1,0 +1,4 @@
++0.00s sending head with Content-Length: 50 and only 11 body bytes
++5.00s [short-body] received 181 bytes: "HTTP/1.1 408 Request Timeout\r\nDate: Wed, 25 Nov 2026 18:55:26 GMT\r\nContent-Type: application/json\r\nContent-Length: 41\r\nConnection: close\r\n\r\n{\"error\":\"request not completed in time\"}"
++5.01s [short-body] server closed the connection
++5.01s outcome: server gave up and closed

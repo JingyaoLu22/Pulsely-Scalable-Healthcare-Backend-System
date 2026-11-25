@@ -1,0 +1,20 @@
+Pulsely v0 listening on 0.0.0.0:3000 (pid 7055)
+limits: {"maxHeaderBytes":16384,"maxBodyBytes":1048576,"headersTimeoutMs":10000,"requestTimeoutMs":30000,"keepAliveTimeoutMs":5000}
+[accept] 127.0.0.1:51917 (open=1)
+[req]    127.0.0.1:51917 GET / → 200
+[close]  127.0.0.1:51917 (open=0)
+[accept] 127.0.0.1:51919 (open=1)
+[req]    127.0.0.1:51919 GET /patients/p-1001 → 200
+[req]    127.0.0.1:51919 GET /patients/p-1002 → 200
+[close]  127.0.0.1:51919 (open=0)
+[accept] 127.0.0.1:51921 (open=1)
+[req]    127.0.0.1:51921 POST /patients/p-1001/vitals → 201
+[close]  127.0.0.1:51921 (open=0)
+[accept] 127.0.0.1:51923 (open=1)
+[req]    127.0.0.1:51923 GET /patients/p-1003 → 200
+[req]    127.0.0.1:51923 GET / → 200
+[close]  127.0.0.1:51923 (open=0)
+[accept] 127.0.0.1:51924 (open=1)
+[accept] 127.0.0.1:51925 (open=2)
+[close]  127.0.0.1:51925 (open=1)
+[close]  127.0.0.1:51924 (open=0)

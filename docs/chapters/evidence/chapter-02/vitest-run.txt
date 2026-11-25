@@ -1,0 +1,42 @@
+
+ RUN  v5.1.2 /Users/jingyaolu/code/Pulsely
+
+ ✓ tests/v0/http1.test.ts > tryParseRequest: framing > returns null until the head (CRLFCRLF) has fully arrived 1ms
+ ✓ tests/v0/http1.test.ts > tryParseRequest: framing > parses the request line, path, query and case-insensitive headers 1ms
+ ✓ tests/v0/http1.test.ts > tryParseRequest: framing > waits for exactly Content-Length body bytes, then reports the exact footprint 0ms
+ ✓ tests/v0/http1.test.ts > tryParseRequest: framing > frames a request delivered one byte at a time (arbitrary data-event slicing) 0ms
+ ✓ tests/v0/http1.test.ts > tryParseRequest: framing > frames two pipelined requests from one buffer, in order 0ms
+ ✓ tests/v0/http1.test.ts > tryParseRequest: framing > measures the body in BYTES: a UTF-8 body with accents is framed exactly 0ms
+ ✓ tests/v0/http1.test.ts > tryParseRequest: keep-alive semantics > HTTP/1.1 is persistent unless Connection: close 0ms
+ ✓ tests/v0/http1.test.ts > tryParseRequest: keep-alive semantics > HTTP/1.0 closes unless Connection: keep-alive 0ms
+ ✓ tests/v0/http1.test.ts > tryParseRequest: strictness (reject, never guess) > rejects ambiguous framing: Transfer-Encoding AND Content-Length (smuggling vector) 0ms
+ ✓ tests/v0/http1.test.ts > tryParseRequest: strictness (reject, never guess) > rejects conflicting duplicate Content-Length, tolerates identical duplicates 0ms
+ ✓ tests/v0/http1.test.ts > tryParseRequest: strictness (reject, never guess) > answers 501 to Transfer-Encoding (v0 implements only Content-Length framing) 0ms
+ ✓ tests/v0/http1.test.ts > tryParseRequest: strictness (reject, never guess) > rejects non-numeric Content-Length 0ms
+ ✓ tests/v0/http1.test.ts > tryParseRequest: strictness (reject, never guess) > rejects a declared body over the cap BEFORE any body bytes arrive (413) 0ms
+ ✓ tests/v0/http1.test.ts > tryParseRequest: strictness (reject, never guess) > rejects an oversized head even before it is complete (431) 0ms
+ ✓ tests/v0/http1.test.ts > tryParseRequest: strictness (reject, never guess) > rejects malformed request lines and unsupported versions 0ms
+ ✓ tests/v0/http1.test.ts > tryParseRequest: strictness (reject, never guess) > rejects whitespace before the colon, obs-fold, bare LF, and a missing Host 0ms
+ ✓ tests/v0/http1.test.ts > serializeResponse > writes CRLF lines, a blank line, and a BYTE-accurate Content-Length 1ms
+ ✓ tests/v0/http1.test.ts > serializeResponse > refuses header values containing CR/LF (response splitting) and handler-set framing headers 0ms
+ ✓ tests/v0/server.test.ts > Pulsely v0 over a real socket > GET / answers {"service":"pulsely","version":0} with correct framing 8ms
+ ✓ tests/v0/server.test.ts > Pulsely v0 over a real socket > keep-alive: a SECOND request on the same socket is served correctly 2ms
+ ✓ tests/v0/server.test.ts > Pulsely v0 over a real socket > pipelining: two requests in ONE write get correct, in-order answers 1ms
+ ✓ tests/v0/server.test.ts > Pulsely v0 over a real socket > a request delivered one byte per write is still framed correctly 1ms
+ ✓ tests/v0/server.test.ts > Pulsely v0 over a real socket > Content-Length counts UTF-8 bytes: José Muñoz arrives intact 0ms
+ ✓ tests/v0/server.test.ts > Pulsely v0 over a real socket > POST a vital then GET it back (server owns id and timestamp) 1ms
+ ✓ tests/v0/server.test.ts > Pulsely v0 over a real socket > 404 for unknown routes/patients, 405 with Allow for wrong methods, 400 for bad JSON 1ms
+ ✓ tests/v0/server.test.ts > Pulsely v0 over a real socket > Connection: close is honored: respond, then the server hangs up 0ms
+ ✓ tests/v0/server.test.ts > Pulsely v0 over a real socket > ambiguous framing (TE + CL) is rejected with 400 and the connection is closed 1ms
+ ✓ tests/v0/server.test.ts > Pulsely v0 over a real socket > body cap: an oversized Content-Length gets 413 immediately, without sending the body 1ms
+ ✓ tests/v0/server.test.ts > Pulsely v0 over a real socket > header-read timeout: a slowloris trickle is cut off with 408, measured from the FIRST byte 302ms
+ ✓ tests/v0/server.test.ts > Pulsely v0 over a real socket > request timeout: Content-Length larger than the body no longer hangs forever 305ms
+ ✓ tests/v0/server.test.ts > Pulsely v0 over a real socket > WITHOUT timeouts (the pre-fix behaviour) the short-body request just hangs 605ms
+ ✓ tests/v0/server.test.ts > Pulsely v0 over a real socket > idle keep-alive connections are reclaimed after keepAliveTimeoutMs 203ms
+ ✓ tests/v0/server.test.ts > Pulsely v0 over a real socket > a client RST (ECONNRESET) does not crash the process; the next client is served 55ms
+
+ Test Files  2 passed (2)
+      Tests  33 passed (33)
+   Start at  19:55:34
+   Duration  1.59s (tests 97%, transform 2%, import 1%)
+

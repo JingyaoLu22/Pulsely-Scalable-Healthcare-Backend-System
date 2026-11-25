@@ -1,0 +1,14 @@
+$ printf "GET /patients/p-1003 HTTP/1.1\r\nHost: x\r\n\r\nGET / HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n" | nc localhost 3000   # two pipelined requests, ONE write
+HTTP/1.1 200 OK^M
+Date: Wed, 25 Nov 2026 18:54:12 GMT^M
+Content-Type: application/json^M
+Content-Length: 77^M
+Connection: keep-alive^M
+^M
+{"id":"p-1003","mrn":"MRN-000003","name":"Wei Chen","birthDate":"1975-07-21"}HTTP/1.1 200 OK^M
+Date: Wed, 25 Nov 2026 18:54:12 GMT^M
+Content-Type: application/json^M
+Content-Length: 33^M
+Connection: close^M
+^M
+{"service":"pulsely","version":0}

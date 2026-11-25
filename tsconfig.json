@@ -1,0 +1,20 @@
+{
+  // Appendix A toolchain: nodenext modules, es2022 target, strict.
+  // `tsx` runs the TypeScript directly; `tsc --noEmit` is the type gate.
+  "compilerOptions": {
+    "target": "es2022",
+    "module": "nodenext",
+    "moduleResolution": "nodenext",
+    "strict": true,
+    "noUncheckedIndexedAccess": true,
+    "noImplicitOverride": true,
+    "exactOptionalPropertyTypes": false,
+    "esModuleInterop": true,
+    "skipLibCheck": true,
+    "forceConsistentCasingInFileNames": true,
+    "verbatimModuleSyntax": true,
+    "types": ["node"],
+    "noEmit": true
+  },
+  "include": ["src", "labs", "tests"]
+}

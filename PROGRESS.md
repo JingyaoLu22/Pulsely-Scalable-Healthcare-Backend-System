@@ -5,9 +5,9 @@
 
 ## Current state
 
-- **Current chapter:** Ch 2 (next)
-- **Last verified checkpoint:** `chapter-01`
-- **Pulsely stage:** pre-v0 (no code)
+- **Current chapter:** Ch 3 (next)
+- **Last verified checkpoint:** `chapter-02`
+- **Pulsely stage:** v0 (raw `node:net` server, hand-parsed HTTP/1.1, in-memory store)
 - **Lab services required right now:** none
 
 ## Chapter status
@@ -16,7 +16,7 @@
 |----|-------|--------|-----|--------------|-------|
 | 00 | How to Use This Book & Mindset Shift | ✅ done | `chapter-00` | answers checked against the chapter's invariants (no code by design) | race drill is proven empirically in Ch 17 |
 | 01 | What a Backend Is & the Request's Journey | ✅ done | `chapter-01` | availability arithmetic checked (0.99^5 = 0.9510) | spine + charter in `docs/architecture/request-spine.md` |
-| 02 | The Server as a Process | pending | | | |
+| 02 | The Server as a Process | ✅ done | `chapter-02` | 33/33 vitest (5× stable); curl/nc/lsof experiments; before/after attack table | ADR-002 |
 | 03 | OS & Runtime Fundamentals | pending | | | |
 | 04 | I/O & Concurrency Models | pending | | | |
 | 05 | Networking I: IP, TCP/UDP, DNS | pending | | | |
@@ -62,16 +62,30 @@
 
 ## How to run what exists
 
-_Nothing runnable yet._
+```bash
+npm install
+npm test                 # all tests
+npm run typecheck
+npm run start:v0         # Pulsely v0 on 0.0.0.0:3000 (env: PORT, HOST, PULSELY_*_TIMEOUT_MS, PULSELY_MAX_BODY_BYTES, PULSELY_QUIET=1)
+curl -s localhost:3000/patients/p-1001
+```
+
+Chapter labs live in `labs/chNN/` (see each chapter doc for commands).
 
 ## Open issues / known limitations (carried forward)
 
-- _none yet_
+Deliberate v0 limitations, each with the chapter that resolves it:
+- No TLS → Ch 6 (ADR-002). No graceful shutdown → Ch 3 (preview) / Ch 8.
+- In-memory state that diverges across instances → shows up in Ch 6, fixed in Part IV.
+- No authN/authZ/audit/tenancy → Ch 13/14, 32, 34. Vital field types unchecked → Ch 9.
+- Ad-hoc `{error}` bodies → Ch 10 (problem+json). `Transfer-Encoding: chunked` → 501 until Ch 7 (`node:http`).
+- Output backpressure ignored (slow-read) → Ch 5. No max-connections cap → Ch 3 (EMFILE).
 
 ## ADR index
 
 | ADR | Title | Chapter | Status |
 |-----|-------|---------|--------|
+| [ADR-002](docs/adr/ADR-002-terminate-tls-at-reverse-proxy.md) | Terminate TLS at a reverse proxy | 2 | Accepted (implemented Ch 6) |
 
 ## Session log
 

@@ -1,0 +1,4 @@
++0.00s body: string.length=62, utf8 bytes=64; sending Content-Length: 62, then a pipelined GET /
++0.00s [utf8-request] received 182 bytes: "HTTP/1.1 400 Bad Request\r\nDate: Wed, 25 Nov 2026 18:54:59 GMT\r\nContent-Type: application/json\r\nContent-Length: 41\r\nConnection: keep-alive\r\n\r\n{\"error\":\"body must be valid UTF-8 JSON\"}"
++0.00s [utf8-request] received 162 bytes: "HTTP/1.1 400 Bad Request\r\nDate: Wed, 25 Nov 2026 18:54:59 GMT\r\nContent-Type: application/json\r\nContent-Length: 26\r\nConnection: close\r\n\r\n{\"error\":\"invalid method\"}"
++0.00s [utf8-request] server closed the connection

@@ -1,0 +1,22 @@
+parse-print listening on :4001
+data event #1: 56 bytes "POST /patients/p-1001/vitals HTTP/1.1\r\nHOST: localhost\r\n"
+data event #2: 67 bytes "content-type: application/json\r\nContent-Length: 30\r\n\r\n{\"type\":\"hr\","
+data event #3: 17 bytes "\"value\":72,\"x\":1}"
+parsed request (after 3 data events):
+{
+  "method": "POST",
+  "target": "/patients/p-1001/vitals",
+  "path": "/patients/p-1001/vitals",
+  "query": "",
+  "version": "HTTP/1.1",
+  "headers": {
+    "host": "localhost",
+    "content-type": "application/json",
+    "content-length": "30"
+  },
+  "body": "{\"type\":\"hr\",\"value\":72,\"x\":1}",
+  "keepAlive": true,
+  "bodyBytes": 30,
+  "totalBytes": 140
+}
+left in buffer for the next request: 0 bytes

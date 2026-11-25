@@ -1,0 +1,4 @@
++0.00s sent request line; now trickling one header byte per second, never sending the blank line
++3.00s [slowloris] received 188 bytes: "HTTP/1.1 408 Request Timeout\r\nDate: Wed, 25 Nov 2026 18:55:24 GMT\r\nContent-Type: application/json\r\nContent-Length: 48\r\nConnection: close\r\n\r\n{\"error\":\"request headers not received in time\"}"
++3.01s [slowloris] server closed the connection
++3.01s outcome: server cut it off

@@ -1,0 +1,68 @@
+$ curl -sv http://localhost:3000/
+* Host localhost:3000 was resolved.
+* IPv6: ::1
+* IPv4: 127.0.0.1
+*   Trying [::1]:3000...
+* connect to ::1 port 3000 from ::1 port 51916 failed: Connection refused
+*   Trying 127.0.0.1:3000...
+* Established connection to localhost (127.0.0.1 port 3000) from 127.0.0.1 port 51917 
+* using HTTP/1.x
+> GET / HTTP/1.1
+> Host: localhost:3000
+> User-Agent: curl/8.16.0
+> Accept: */*
+> 
+* Request completely sent off
+< HTTP/1.1 200 OK
+< Date: Wed, 25 Nov 2026 18:54:03 GMT
+< Content-Type: application/json
+< Content-Length: 33
+< Connection: keep-alive
+< 
+{ [33 bytes data]
+* Connection #0 to host localhost:3000 left intact
+{"service":"pulsely","version":0}
+
+$ curl -sv http://localhost:3000/patients/p-1001 http://localhost:3000/patients/p-1002   # two URLs, one connection (keep-alive reuse)
+* Host localhost:3000 was resolved.
+* IPv6: ::1
+* IPv4: 127.0.0.1
+*   Trying [::1]:3000...
+* connect to ::1 port 3000 from ::1 port 51918 failed: Connection refused
+*   Trying 127.0.0.1:3000...
+* Established connection to localhost (127.0.0.1 port 3000) from 127.0.0.1 port 51919 
+* using HTTP/1.x
+> GET /patients/p-1001 HTTP/1.1
+> Host: localhost:3000
+> User-Agent: curl/8.16.0
+> Accept: */*
+> 
+* Request completely sent off
+< HTTP/1.1 200 OK
+< Date: Wed, 25 Nov 2026 18:54:03 GMT
+< Content-Type: application/json
+< Content-Length: 81
+< Connection: keep-alive
+< 
+{ [81 bytes data]
+* Connection #0 to host localhost:3000 left intact
+{"id":"p-1001","mrn":"MRN-000001","name":"José Muñoz","birthDate":"1958-03-14"}* Reusing existing http: connection with host localhost
+> GET /patients/p-1002 HTTP/1.1
+> Host: localhost:3000
+> User-Agent: curl/8.16.0
+> Accept: */*
+> 
+* Request completely sent off
+< HTTP/1.1 200 OK
+< Date: Wed, 25 Nov 2026 18:54:03 GMT
+< Content-Type: application/json
+< Content-Length: 80
+< Connection: keep-alive
+< 
+{ [80 bytes data]
+* Connection #0 to host localhost:3000 left intact
+{"id":"p-1002","mrn":"MRN-000002","name":"Zoë Okafor","birthDate":"1990-11-02"}
+
+
+$ curl -s -X POST -H "Content-Type: application/json" -d '{"type":"heart_rate","value":72,"unit":"bpm"}' http://localhost:3000/patients/p-1001/vitals
+{"id":"v-1","patientId":"p-1001","type":"heart_rate","value":72,"unit":"bpm","recordedAt":"2026-11-25T18:54:03.103Z"}

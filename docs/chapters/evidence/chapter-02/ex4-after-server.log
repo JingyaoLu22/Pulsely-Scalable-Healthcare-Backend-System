@@ -1,0 +1,11 @@
+Pulsely v0 listening on 0.0.0.0:3000 (pid 7356)
+limits: {"maxHeaderBytes":16384,"maxBodyBytes":65536,"headersTimeoutMs":3000,"requestTimeoutMs":5000,"keepAliveTimeoutMs":5000}
+[accept] 127.0.0.1:51938 (open=1)
+[reject] 127.0.0.1:51938 413 body of 5000000000 bytes exceeds the 65536-byte limit
+[close]  127.0.0.1:51938 (open=0)
+[accept] 127.0.0.1:51940 (open=1)
+[accept] 127.0.0.1:51939 (open=2)
+[reject] 127.0.0.1:51940 408 request headers not received in time
+[close]  127.0.0.1:51940 (open=1)
+[reject] 127.0.0.1:51939 408 request not completed in time
+[close]  127.0.0.1:51939 (open=0)

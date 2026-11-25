@@ -1,0 +1,2 @@
++0.00s sending head with Content-Length: 50 and only 11 body bytes
++8.00s outcome: STILL WAITING after 8s (server is waiting for 39 more bytes that will never come)

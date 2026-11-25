@@ -1,0 +1,27 @@
+{
+  "name": "pulsely",
+  "version": "0.0.0",
+  "description": "Pulsely: a connected-care backend built chapter by chapter from Backend Engineering From First Principles",
+  "directories": {
+    "doc": "docs"
+  },
+  "scripts": {
+    "dev": "tsx watch src/v0/main.ts",
+    "start:v0": "tsx src/v0/main.ts",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:watch": "vitest"
+  },
+  "license": "UNLICENSED",
+  "type": "module",
+  "devDependencies": {
+    "@types/node": "^26.6.10",
+    "tsx": "^4.23.15",
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.2"
+  },
+  "private": true,
+  "engines": {
+    "node": ">=20"
+  }
+}

@@ -1,0 +1,14 @@
+Pulsely v0 listening on 0.0.0.0:3000 (pid 7206)
+limits: {"maxHeaderBytes":16384,"maxBodyBytes":1048576,"headersTimeoutMs":0,"requestTimeoutMs":0,"keepAliveTimeoutMs":0}
+[accept] 127.0.0.1:51929 (open=1)
+[accept] 127.0.0.1:51930 (open=2)
+[close]  127.0.0.1:51930 (open=1)
+[close]  127.0.0.1:51929 (open=0)
+[accept] 127.0.0.1:51933 (open=1)
+[req]    127.0.0.1:51933 POST /patients/p-1001/vitals → 400
+[reject] 127.0.0.1:51933 400 invalid method
+[close]  127.0.0.1:51933 (open=0)
+[accept] 127.0.0.1:51936 (open=1)
+[req]    127.0.0.1:51936 GET /patients/p-1001 → 200
+[req]    127.0.0.1:51936 GET /patients/p-1001 → 200
+[close]  127.0.0.1:51936 (open=0)
