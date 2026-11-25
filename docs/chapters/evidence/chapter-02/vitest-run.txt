@@ -1,5 +1,5 @@
 
- RUN  v5.1.2 /Users/jingyaolu/code/Pulsely
+ RUN  v5.1.2 /Users/<user>/code/Pulsely
 
  ✓ tests/v0/http1.test.ts > tryParseRequest: framing > returns null until the head (CRLFCRLF) has fully arrived 1ms
  ✓ tests/v0/http1.test.ts > tryParseRequest: framing > parses the request line, path, query and case-insensitive headers 1ms

@@ -1,6 +1,6 @@
 --- mid-experiment (t≈4s): server pid 7206 CPU/RSS and its established connections
   PID  %CPU    RSS COMMAND
- 7206   0.0  62640 /opt/homebrew/Cellar/node/26.5.0/bin/node --require /Users/jingyaolu/code/Pulsely/node_modules/tsx/dist/preflight.cjs --import file:///Users/jingyaolu/code/Pulsely/node_modules/tsx/dist/loader.mjs src/v0/main.ts
+ 7206   0.0  62640 /opt/homebrew/Cellar/node/26.5.0/bin/node --require /Users/<user>/code/Pulsely/node_modules/tsx/dist/preflight.cjs --import file:///Users/<user>/code/Pulsely/node_modules/tsx/dist/loader.mjs src/v0/main.ts
 COMMAND  PID      USER   FD   TYPE             DEVICE SIZE/OFF NODE NAME
-node    7206 jingyaolu   17u  IPv4 0x14515f45064b2579      0t0  TCP 127.0.0.1:3000->127.0.0.1:51929 (ESTABLISHED)
-node    7206 jingyaolu   18u  IPv4 0xd795e73b78534bf2      0t0  TCP 127.0.0.1:3000->127.0.0.1:51930 (ESTABLISHED)
+node    7206 <user>   17u  IPv4 0x14515f45064b2579      0t0  TCP 127.0.0.1:3000->127.0.0.1:51929 (ESTABLISHED)
+node    7206 <user>   18u  IPv4 0xd795e73b78534bf2      0t0  TCP 127.0.0.1:3000->127.0.0.1:51930 (ESTABLISHED)

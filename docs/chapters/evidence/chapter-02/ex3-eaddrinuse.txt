@@ -3,4 +3,4 @@ $ npx tsx src/v0/main.ts   # while another v0 already holds :3000
 exit code: 1
 $ lsof -nP -iTCP:3000 -sTCP:LISTEN   # find the process holding the listening socket
 COMMAND  PID      USER   FD   TYPE             DEVICE SIZE/OFF NODE NAME
-node    7055 jingyaolu   23u  IPv4 0x7351dbc75a6cee34      0t0  TCP *:3000 (LISTEN)
+node    7055 <user>   23u  IPv4 0x7351dbc75a6cee34      0t0  TCP *:3000 (LISTEN)

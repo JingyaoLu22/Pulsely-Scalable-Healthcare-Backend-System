@@ -79,4 +79,6 @@ final app quickly.
   using the book's numbering (e.g. ADR-002, ADR-008, ADR-011) and the template
   Context → Decision → Alternatives → Consequences → Status.
 - Experiments that produce measurements save raw output under
-  `docs/chapters/evidence/chapter-NN/` so results are inspectable.
+  `docs/chapters/evidence/chapter-NN/` so results are inspectable. Before
+  committing, scrub the local username/home path:
+  `grep -rl "$USER" docs/chapters/evidence | xargs sed -i '' -e "s#/Users/$USER#/Users/<user>#g" -e "s/$USER/<user>/g"`.

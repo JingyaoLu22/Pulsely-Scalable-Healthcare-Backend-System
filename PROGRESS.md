@@ -5,10 +5,10 @@
 
 ## Current state
 
-- **Current chapter:** Ch 3 (next)
-- **Last verified checkpoint:** `chapter-02`
-- **Pulsely stage:** v0 (raw `node:net` server, hand-parsed HTTP/1.1, in-memory store)
-- **Lab services required right now:** none
+- **Current chapter:** Ch 4 (next)
+- **Last verified checkpoint:** `chapter-03`
+- **Pulsely stage:** v0 (raw `node:net` server, hand-parsed HTTP/1.1, in-memory store, three-meter stats, graceful SIGTERM drain)
+- **Lab services required right now:** Docker (Linux lab container for OS-level experiments: `labs/ch03/Dockerfile`)
 
 ## Chapter status
 
@@ -17,7 +17,7 @@
 | 00 | How to Use This Book & Mindset Shift | ✅ done | `chapter-00` | answers checked against the chapter's invariants (no code by design) | race drill is proven empirically in Ch 17 |
 | 01 | What a Backend Is & the Request's Journey | ✅ done | `chapter-01` | availability arithmetic checked (0.99^5 = 0.9510) | spine + charter in `docs/architecture/request-spine.md` |
 | 02 | The Server as a Process | ✅ done | `chapter-02` | 33/33 vitest (5× stable); curl/nc/lsof experiments; before/after attack table | ADR-002 |
-| 03 | OS & Runtime Fundamentals | pending | | | |
+| 03 | OS & Runtime Fundamentals | ✅ done | `chapter-03` | 40/40 vitest; 5 exercises measured in Linux container (budget ≈10 KB+1 fd/conn; EMFILE; strace; off-heap; 50→0 dropped) | fixed Ch 2 idle-timer bug; added linger close, fd watchdog |
 | 04 | I/O & Concurrency Models | pending | | | |
 | 05 | Networking I: IP, TCP/UDP, DNS | pending | | | |
 | 06 | Networking II: TLS, HTTP, Proxies | pending | | | |
@@ -66,7 +66,10 @@
 npm install
 npm test                 # all tests
 npm run typecheck
-npm run start:v0         # Pulsely v0 on 0.0.0.0:3000 (env: PORT, HOST, PULSELY_*_TIMEOUT_MS, PULSELY_MAX_BODY_BYTES, PULSELY_QUIET=1)
+npm run start:v0         # Pulsely v0 on 0.0.0.0:3000 (env: PORT, HOST, PULSELY_*_TIMEOUT_MS, PULSELY_MAX_BODY_BYTES, PULSELY_QUIET=1,
+                         #   PULSELY_GRACEFUL=0, PULSELY_DRAIN_TIMEOUT_MS, PULSELY_STATS_INTERVAL_MS; kill -USR2 <pid> for stats)
+npm run build            # plain JS in dist/ (runs on bare node, e.g. in the Linux lab container)
+node dist/labs/tools/loadgen.js <hold|load|upload|stream> ...   # raw-socket load generator
 curl -s localhost:3000/patients/p-1001
 ```
 
@@ -75,11 +78,12 @@ Chapter labs live in `labs/chNN/` (see each chapter doc for commands).
 ## Open issues / known limitations (carried forward)
 
 Deliberate v0 limitations, each with the chapter that resolves it:
-- No TLS → Ch 6 (ADR-002). No graceful shutdown → Ch 3 (preview) / Ch 8.
+- No TLS → Ch 6 (ADR-002). Graceful drain is a preview; full policy + ADR-008 → Ch 8. Restart still refuses connects without an LB → Ch 6.
 - In-memory state that diverges across instances → shows up in Ch 6, fixed in Part IV.
 - No authN/authZ/audit/tenancy → Ch 13/14, 32, 34. Vital field types unchecked → Ch 9.
 - Ad-hoc `{error}` bodies → Ch 10 (problem+json). `Transfer-Encoding: chunked` → 501 until Ch 7 (`node:http`).
-- Output backpressure ignored (slow-read) → Ch 5. No max-connections cap → Ch 3 (EMFILE).
+- Output backpressure ignored (slow-read) → Ch 5. No max-connections cap (fd limit is the cap; fd watchdog warns at 80%) → Ch 4/29.
+- Bodies buffered whole with `Buffer.concat` per chunk (O(n²), garbage amplification) → streaming in Ch 8.
 
 ## ADR index
 

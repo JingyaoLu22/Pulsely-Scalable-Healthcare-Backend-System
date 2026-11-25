@@ -1,0 +1,35 @@
+# baseline: 10 s of load WITHOUT strace
+{"mode":"load","vus":50,"method":"GET","path":"/","gapMs":0,"elapsedS":10,"completed":1414931,"rps":141473.67,"latencyMs":{"p50":0.34,"p90":0.39,"p99":0.69,"max":9.41},"statuses":{"200":1414931},"failures":{"refused":0,"dropped":0,"droppedOnReusedConn":0,"otherConnectErrors":0},"droppedAtMs":[]}
+# the same load for 10 s WITH strace -c -f attached
+{"mode":"load","vus":50,"method":"GET","path":"/","gapMs":0,"elapsedS":11,"completed":230164,"rps":20921.88,"latencyMs":{"p50":0.35,"p90":5.64,"p99":5.99,"max":10.98},"statuses":{"200":230164},"failures":{"refused":0,"dropped":0,"droppedOnReusedConn":0,"otherConnectErrors":0},"droppedAtMs":[]}
+# strace -c -f -p <pid> (10 s)
+strace: Process 338 attached with 7 threads
+strace: Process 338 detached
+strace: Process 340 detached
+strace: Process 341 detached
+strace: Process 342 detached
+strace: Process 343 detached
+strace: Process 344 detached
+strace: Process 345 detached
+% time     seconds  usecs/call     calls    errors syscall
+------ ----------- ----------- --------- --------- ----------------
+ 90.33    6.929049        6421      1079       172 futex
+  5.55    0.425433           4     90008           write
+  3.57    0.274002           3     90009           read
+  0.53    0.041005          22      1801           epoll_pwait
+  0.00    0.000351          25        14           munmap
+  0.00    0.000337          11        29           getpid
+  0.00    0.000180           9        20           getdents64
+  0.00    0.000084           8        10           openat
+  0.00    0.000030           3        10           newfstatat
+  0.00    0.000029           2        10           close
+------ ----------- ----------- --------- --------- ----------------
+100.00    7.670500          41    182990       172 total
+# threads of the server process (what -f followed)
+338 node-MainThread
+340 DelayedTaskSche
+341 node-V8Worker
+342 node-V8Worker
+343 node-V8Worker
+344 node-V8Worker
+345 SignalInspector

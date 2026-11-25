@@ -1,0 +1,12 @@
+{
+  // Emits plain JavaScript into dist/ so v0 and the lab tools can run on a bare
+  // `node` (e.g. inside the Linux lab container), with no tsx and no node_modules.
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "noEmit": false,
+    "outDir": "dist",
+    "rootDir": ".",
+    "sourceMap": false
+  },
+  "include": ["src", "labs"]
+}

@@ -1,0 +1,19 @@
+# /proc/255/limits (the cap THIS process actually got):
+Max open files            64                   64                   files     
+# client tries to hold 100 idle keep-alive connections
+{"mode":"hold","requested":100,"holding":45,"errors":{"closed":55}}
+# the 2 a.m. signature: fds pinned at the cap, CPU idle, RSS small
+open fds: 64
+  PID %CPU   RSS CMD
+  255  1.7 58236 node dist/src/v0/main.js
+MemAvailable:    7530248 kB
+accept errors logged by v0: 0
+fd watchdog lines:
+# a NEW client during exhaustion
+{"mode":"load","vus":1,"method":"GET","path":"/","gapMs":0,"elapsedS":2,"completed":0,"rps":0,"latencyMs":{"p50":null,"p90":null,"p99":null,"max":null},"statuses":{},"failures":{"refused":0,"dropped":41652,"droppedOnReusedConn":0,"otherConnectErrors":0},"droppedAtMs":[3,3,3,3,3,3,4,4,4,4,4,4,4,4,4,5,5,5,5,5]}
+# release the held connections → the server recovers on its own (EMFILE is transient)
+open fds: 19
+{"mode":"load","vus":1,"method":"GET","path":"/","gapMs":0,"elapsedS":1,"completed":22532,"rps":22523.46,"latencyMs":{"p50":0.04,"p90":0.05,"p99":0.08,"max":1.19},"statuses":{"200":22532},"failures":{"refused":0,"dropped":0,"droppedOnReusedConn":0,"otherConnectErrors":0},"droppedAtMs":[]}
+fd watchdog lines after recovery:
+[fd-pressure] WARNING: 64/64 fds open (100%)
+[fd-pressure] recovered: 19/64 fds open (30%)

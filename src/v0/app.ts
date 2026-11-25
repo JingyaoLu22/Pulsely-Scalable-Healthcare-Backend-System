@@ -5,6 +5,7 @@
  *   GET  /patients/:id            → one synthetic patient
  *   GET  /patients/:id/vitals     → that patient's vitals
  *   POST /patients/:id/vitals     → record a vital (JSON body)
+ *   POST /patients/:id/documents  → accept a scanned document (binary body; Ch 3)
  *
  * Handlers are SYNCHRONOUS on purpose. Responses on one HTTP/1.1 connection must
  * go out in request order (the pipelining invariant). With synchronous handlers
@@ -14,6 +15,7 @@
  * Errors use ad-hoc `{ error }` bodies. Ch 10 replaces them with one
  * problem+json chokepoint (and the book asks us to delete every ad-hoc shape then).
  */
+import { createHash } from 'node:crypto';
 import { json, type HttpResponse, type ParsedRequest } from './http1.js';
 import type { Store } from './store.js';
 
@@ -21,6 +23,7 @@ export type Handler = (req: ParsedRequest) => HttpResponse;
 
 const PATIENT = /^\/patients\/([A-Za-z0-9-]+)$/;
 const VITALS = /^\/patients\/([A-Za-z0-9-]+)\/vitals$/;
+const DOCUMENTS = /^\/patients\/([A-Za-z0-9-]+)\/documents$/;
 
 export function createApp(store: Store): Handler {
   return (req) => {
@@ -45,6 +48,22 @@ export function createApp(store: Store): Handler {
       if (method === 'GET') return json(200, { items: store.listVitals(patientId) });
       if (method === 'POST') return recordVital(store, patientId, req.body);
       return methodNotAllowed('GET, POST');
+    }
+
+    if ((m = DOCUMENTS.exec(path))) {
+      const patientId = m[1]!;
+      if (method !== 'POST') return methodNotAllowed('POST');
+      if (!store.getPatient(patientId)) return json(404, { error: 'patient not found' });
+      // v0 receives the WHOLE body into memory before this handler runs: the
+      // framer buffers Content-Length bytes. That is exactly the off-heap
+      // pressure Ch 3 Exercise 4 measures. The document is fingerprinted and
+      // acknowledged, NOT stored. Object storage arrives in Ch 29, and
+      // streaming bodies (instead of buffering them) in Ch 8.
+      return json(201, {
+        patientId,
+        bytes: req.body.length,
+        sha256: createHash('sha256').update(req.body).digest('hex'),
+      });
     }
 
     return json(404, { error: 'not found' });

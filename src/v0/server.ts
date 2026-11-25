@@ -25,6 +25,12 @@ export interface ServerOptions extends ParserLimits {
   headersTimeoutMs: number;
   requestTimeoutMs: number;
   keepAliveTimeoutMs: number;
+  /**
+   * After we hang up (send FIN), how long to wait for the peer to close its
+   * side before destroying the socket. Without this bound, a peer that never
+   * closes, or keeps streaming after a 413, pins an fd forever (Ch 3).
+   */
+  lingerMs: number;
   log: (line: string) => void;
 }
 
@@ -34,6 +40,7 @@ export const DEFAULT_OPTIONS: ServerOptions = {
   headersTimeoutMs: 10_000,
   requestTimeoutMs: 30_000,
   keepAliveTimeoutMs: 5_000,
+  lingerMs: 2_000,
   log: (line) => console.log(line),
 };
 
@@ -41,34 +48,82 @@ export interface PulselyServer {
   server: net.Server;
   /** Currently open connection sockets (Ch 2 §5: expose this, a leak shows up here first). */
   openConnections(): number;
+  /**
+   * Ch 3 Exercise 5 (graceful shutdown, previewed; Ch 8 owns the full policy):
+   * stop accepting, close idle keep-alive connections now, let in-flight
+   * requests finish (answered with `Connection: close`), and resolve once every
+   * connection is gone. The caller is responsible for the drain DEADLINE.
+   */
+  beginDrain(): Promise<void>;
+}
+
+/** What the server needs to know about each live connection in order to drain it. */
+interface ConnectionControl {
+  /** True when no request is in progress (between requests, or nothing sent yet). */
+  isIdle(): boolean;
+  close(): void;
 }
 
 export function createServer(app: Handler, overrides: Partial<ServerOptions> = {}): PulselyServer {
   const options: ServerOptions = { ...DEFAULT_OPTIONS, ...overrides };
-  let open = 0;
+  const connections = new Set<ConnectionControl>();
+  let draining = false;
+  let listenerClosed = false;
+  let onDrained: (() => void) | undefined;
+  // Drained = listening socket closed AND our own connection set is empty.
+  // (server.close()'s callback alone is not enough: Node decrements its
+  // internal counter in the socket's _destroy, one tick BEFORE the public
+  // 'close' event where our set shrinks, so the two briefly disagree.)
+  const checkDrained = () => {
+    if (draining && listenerClosed && connections.size === 0) onDrained?.();
+  };
 
   // The callback IS the accept-loop body: one call per accepted connection.
   const server = net.createServer((socket) => {
-    open++;
     const peer = `${socket.remoteAddress}:${socket.remotePort}`;
-    options.log(`[accept] ${peer} (open=${open})`);
+    const control = handleConnection(socket, app, options, peer, () => draining);
+    connections.add(control);
+    options.log(`[accept] ${peer} (open=${connections.size})`);
     socket.once('close', () => {
-      open--;
-      options.log(`[close]  ${peer} (open=${open})`);
+      connections.delete(control);
+      options.log(`[close]  ${peer} (open=${connections.size})`);
+      checkDrained();
     });
-    handleConnection(socket, app, options, peer);
   });
 
-  return { server, openConnections: () => open };
+  return {
+    server,
+    openConnections: () => connections.size,
+    beginDrain() {
+      draining = true;
+      const done = new Promise<void>((resolve) => (onDrained = resolve));
+      // server.close() stops accept() immediately: the listening socket is
+      // closed, so a replacement process can bind the port while we drain.
+      server.close(() => {
+        listenerClosed = true;
+        checkDrained();
+      });
+      for (const c of connections) if (c.isIdle()) c.close();
+      options.log(`[drain]  stopped accepting; ${connections.size} connection(s) still open`);
+      return done;
+    },
+  };
 }
 
-function handleConnection(socket: net.Socket, app: Handler, options: ServerOptions, peer: string): void {
+function handleConnection(
+  socket: net.Socket,
+  app: Handler,
+  options: ServerOptions,
+  peer: string,
+  isDraining: () => boolean,
+): ConnectionControl {
   let buffer: Buffer = Buffer.alloc(0); // bytes received but not yet framed into a request
   let closing = false; // once true, no more requests are read from this socket
 
   let headersTimer: NodeJS.Timeout | undefined;
   let requestTimer: NodeJS.Timeout | undefined;
   let idleTimer: NodeJS.Timeout | undefined;
+  let lingerTimer: NodeJS.Timeout | undefined;
 
   const clearRequestTimers = () => {
     clearTimeout(headersTimer);
@@ -81,13 +136,29 @@ function handleConnection(socket: net.Socket, app: Handler, options: ServerOptio
     idleTimer = undefined;
   };
 
-  /** Close the conversation with a final response. We can't resync after this. */
-  const failAndClose = (status: number, message: string) => {
+  /**
+   * The ONE way this server hangs up: send FIN (optionally after a final
+   * response), stop processing requests, and bound how long we wait for the
+   * peer's FIN (a bounded "lingering close").
+   * `stopReading` is for rejections mid-upload: don't keep reading (and
+   * allocating Buffers for) a body we have already refused. TCP flow control
+   * then pushes back on the sender.
+   */
+  const hangUp = (finalResponse?: Buffer, stopReading = false) => {
     if (closing) return;
     closing = true;
     clearAllTimers();
+    if (stopReading) socket.pause();
+    if (finalResponse) socket.end(finalResponse);
+    else socket.end();
+    lingerTimer = setTimeout(() => socket.destroy(), options.lingerMs);
+  };
+
+  /** Close the conversation with a final error response. We can't resync after this. */
+  const failAndClose = (status: number, message: string) => {
+    if (closing) return;
     options.log(`[reject] ${peer} ${status} ${message}`);
-    socket.end(serializeResponse(json(status, { error: message }), { keepAlive: false }));
+    hangUp(serializeResponse(json(status, { error: message }), { keepAlive: false }), true);
   };
 
   /** Re-evaluate which timers should be running for the current state. */
@@ -99,8 +170,7 @@ function handleConnection(socket: net.Socket, app: Handler, options: ServerOptio
       if (!idleTimer && options.keepAliveTimeoutMs > 0) {
         idleTimer = setTimeout(() => {
           options.log(`[idle]   ${peer} keep-alive timeout, closing`);
-          closing = true;
-          socket.end();
+          hangUp();
         }, options.keepAliveTimeoutMs);
       }
       return;
@@ -144,14 +214,13 @@ function handleConnection(socket: net.Socket, app: Handler, options: ServerOptio
       }
       options.log(`[req]    ${peer} ${request.method} ${request.target} → ${response.status}`);
 
-      const keepAlive = request.keepAlive;
+      // While draining, finish this request but tell the client we're hanging up.
+      const keepAlive = request.keepAlive && !isDraining();
       socket.write(serializeResponse(response, { keepAlive }));
       if (!keepAlive) {
         // The client asked to hang up (or spoke HTTP/1.0). We are the ACTIVE
         // closer, so this side's socket will pass through TIME_WAIT (Ch 2 §3).
-        closing = true;
-        clearAllTimers();
-        socket.end();
+        hangUp();
         return;
       }
     }
@@ -160,6 +229,13 @@ function handleConnection(socket: net.Socket, app: Handler, options: ServerOptio
 
   socket.on('data', (chunk: Buffer) => {
     if (closing) return; // we've decided to hang up; ignore anything more
+    // Any byte means the connection is no longer idle. (Bug found in Ch 3
+    // Ex 3: a request that arrived and completed within ONE data event never
+    // went through the "in progress" branch of armTimers, so the idle timer
+    // armed after the FIRST response kept running and killed busy keep-alive
+    // connections exactly keepAliveTimeoutMs after their first request.)
+    clearTimeout(idleTimer);
+    idleTimer = undefined;
     // A 'data' event is an arbitrary slice of the stream: half a header,
     // 1.5 requests, a single byte. Accumulate, then frame.
     buffer = buffer.length === 0 ? chunk : Buffer.concat([buffer, chunk]);
@@ -168,17 +244,21 @@ function handleConnection(socket: net.Socket, app: Handler, options: ServerOptio
 
   socket.on('end', () => {
     // The peer half-closed (FIN). Whatever is buffered can never complete.
-    clearAllTimers();
-    if (!closing) {
-      closing = true;
-      socket.end();
-    }
+    hangUp();
   });
 
   // A client RST (ECONNRESET) is normal network weather. Without this handler
   // the unhandled 'error' event would crash the WHOLE process (Ch 2 §6).
   socket.on('error', (err) => options.log(`[sockerr] ${peer} ${err.message}`));
-  socket.on('close', clearAllTimers);
+  socket.on('close', () => {
+    clearAllTimers();
+    clearTimeout(lingerTimer);
+  });
 
   armTimers(); // a fresh connection with no bytes yet is "idle"
+
+  return {
+    isIdle: () => !closing && buffer.length === 0,
+    close: () => hangUp(),
+  };
 }

@@ -140,6 +140,22 @@ describe('Pulsely v0 over a real socket', () => {
     await c.waitForClose(1000);
   });
 
+  it('after a rejection, a client that keeps streaming is disconnected within lingerMs (no pinned fd)', async () => {
+    const { port, pulsely } = await start({ maxBodyBytes: 1024, lingerMs: 300 });
+    const c = await connect(port);
+    // a client that IGNORES our 413 and FIN and keeps uploading, never closing its side
+    c.socket.allowHalfOpen = true;
+    await c.write('POST /patients/p-1001/documents HTTP/1.1\r\nHost: x\r\nContent-Length: 999999\r\n\r\n');
+    expect((await c.readResponse()).status).toBe(413);
+    const stream = setInterval(() => c.socket.write(Buffer.alloc(16 * 1024)), 20);
+    try {
+      await c.waitForClose(1500);
+      expect(pulsely.openConnections()).toBe(0);
+    } finally {
+      clearInterval(stream);
+    }
+  });
+
   it('header-read timeout: a slowloris trickle is cut off with 408, measured from the FIRST byte', async () => {
     const { port } = await start({ headersTimeoutMs: 300, requestTimeoutMs: 0 });
     const c = await connect(port);
@@ -183,6 +199,20 @@ describe('Pulsely v0 over a real socket', () => {
     await c.readResponse();
     expect(pulsely.openConnections()).toBe(1);
     await c.waitForClose(1500);
+  });
+
+  it('a BUSY keep-alive connection is not reaped by the idle timer (regression, found in Ch 3)', async () => {
+    const { port } = await start({ keepAliveTimeoutMs: 200 });
+    const c = await connect(port);
+    const started = Date.now();
+    // one request every 50 ms for 700 ms: never idle for 200 ms, so it must survive
+    while (Date.now() - started < 700) {
+      await c.write(get('/'));
+      expect((await c.readResponse()).status).toBe(200);
+      await new Promise((r) => setTimeout(r, 50));
+    }
+    expect(c.closed).toBe(false);
+    await c.waitForClose(1000); // ...and once it really is idle, it IS reaped
   });
 
   it('a client RST (ECONNRESET) does not crash the process; the next client is served', async () => {

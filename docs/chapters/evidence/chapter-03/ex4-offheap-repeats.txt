@@ -1,0 +1,22 @@
+=== repeat 2
+## A. body cap 16 MiB: the 8 MiB uploads are accepted and buffered in memory
+{"mode":"upload","conns":40,"bytes":8388608,"holdLastMs":3000,"elapsedMs":3188,"statuses":{"201":40},"errors":{}}
+  rssKB           baseline   55.6 MB   peak 1208.9 MB   delta 1153.3 MB
+  heapUsedKB      baseline    5.4 MB   peak    5.8 MB   delta    0.3 MB
+  externalKB      baseline    2.5 MB   peak 1032.1 MB   delta 1029.5 MB
+## B. body cap 1 MiB (the default): uploads refused with 413 before buffering
+{"mode":"upload","conns":40,"bytes":8388608,"holdLastMs":3000,"elapsedMs":3046,"statuses":{"413":40},"errors":{}}
+  rssKB           baseline   55.6 MB   peak   61.3 MB   delta    5.6 MB
+  heapUsedKB      baseline    5.4 MB   peak    7.1 MB   delta    1.7 MB
+  externalKB      baseline    2.5 MB   peak    6.3 MB   delta    3.8 MB
+=== repeat 3
+## A. body cap 16 MiB: the 8 MiB uploads are accepted and buffered in memory
+{"mode":"upload","conns":40,"bytes":8388608,"holdLastMs":3000,"elapsedMs":3211,"statuses":{"201":40},"errors":{}}
+  rssKB           baseline   55.5 MB   peak 1244.2 MB   delta 1188.7 MB
+  heapUsedKB      baseline    5.4 MB   peak    5.5 MB   delta    0.1 MB
+  externalKB      baseline    2.5 MB   peak 1078.5 MB   delta 1075.9 MB
+## B. body cap 1 MiB (the default): uploads refused with 413 before buffering
+{"mode":"upload","conns":40,"bytes":8388608,"holdLastMs":3000,"elapsedMs":3013,"statuses":{"413":40},"errors":{}}
+  rssKB           baseline   55.5 MB   peak   64.0 MB   delta    8.5 MB
+  heapUsedKB      baseline    5.4 MB   peak    7.1 MB   delta    1.7 MB
+  externalKB      baseline    2.5 MB   peak    8.5 MB   delta    6.0 MB

@@ -1,0 +1,17 @@
+## A. body cap 16 MiB: the 8 MiB uploads are accepted and buffered in memory
+{"mode":"upload","conns":40,"bytes":8388608,"holdLastMs":3000,"elapsedMs":3193,"statuses":{"201":40},"errors":{}}
+cap=16777216 samples=27
+  rssKB           baseline   55.6 MB   peak  918.7 MB   delta  863.1 MB
+  heapUsedKB      baseline    5.4 MB   peak    5.5 MB   delta    0.1 MB
+  heapTotalKB     baseline    7.4 MB   peak    8.4 MB   delta    1.0 MB
+  externalKB      baseline    2.5 MB   peak  448.8 MB   delta  446.3 MB
+  arrayBuffersKB  baseline    0.1 MB   peak  446.5 MB   delta  446.3 MB
+
+## B. body cap 1 MiB (the default): uploads refused with 413 before buffering
+{"mode":"upload","conns":40,"bytes":8388608,"holdLastMs":3000,"elapsedMs":3016,"statuses":{"413":40},"errors":{}}
+cap=1048576 samples=27
+  rssKB           baseline   55.6 MB   peak   62.5 MB   delta    6.9 MB
+  heapUsedKB      baseline    5.4 MB   peak    7.1 MB   delta    1.7 MB
+  heapTotalKB     baseline    7.4 MB   peak    9.4 MB   delta    2.0 MB
+  externalKB      baseline    2.5 MB   peak    7.5 MB   delta    4.9 MB
+  arrayBuffersKB  baseline    0.1 MB   peak    5.1 MB   delta    4.9 MB

@@ -1,0 +1,24 @@
+graceful=0 trial=1 old-process-exit=143
+  old: Pulsely v0 listening on 0.0.0.0:3000 (pid 606)
+  load: completed=1621 statuses={"201":1621} DROPPED_IN_FLIGHT=50 refusedConnects=701 p99=217.38ms
+graceful=0 trial=2 old-process-exit=143
+  old: Pulsely v0 listening on 0.0.0.0:3000 (pid 640)
+  load: completed=1600 statuses={"201":1600} DROPPED_IN_FLIGHT=50 refusedConnects=700 p99=212.5ms
+graceful=0 trial=3 old-process-exit=143
+  old: Pulsely v0 listening on 0.0.0.0:3000 (pid 674)
+  load: completed=1600 statuses={"201":1600} DROPPED_IN_FLIGHT=50 refusedConnects=752 p99=211.34ms
+graceful=1 trial=1 old-process-exit=0
+  old: Pulsely v0 listening on 0.0.0.0:3000 (pid 708)
+  old: [shutdown] SIGTERM: draining 50 connection(s), deadline 10000 ms
+  old: [shutdown] drained 50 connection(s) in 134 ms; exiting
+  load: completed=1650 statuses={"201":1650} DROPPED_IN_FLIGHT=0 refusedConnects=500 p99=333.1ms
+graceful=1 trial=2 old-process-exit=0
+  old: Pulsely v0 listening on 0.0.0.0:3000 (pid 742)
+  old: [shutdown] SIGTERM: draining 50 connection(s), deadline 10000 ms
+  old: [shutdown] drained 50 connection(s) in 153 ms; exiting
+  load: completed=1650 statuses={"201":1650} DROPPED_IN_FLIGHT=0 refusedConnects=454 p99=228.75ms
+graceful=1 trial=3 old-process-exit=0
+  old: Pulsely v0 listening on 0.0.0.0:3000 (pid 776)
+  old: [shutdown] SIGTERM: draining 50 connection(s), deadline 10000 ms
+  old: [shutdown] drained 50 connection(s) in 140 ms; exiting
+  load: completed=1650 statuses={"201":1650} DROPPED_IN_FLIGHT=0 refusedConnects=450 p99=211.47ms
