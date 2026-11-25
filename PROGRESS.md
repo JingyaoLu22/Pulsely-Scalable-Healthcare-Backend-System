@@ -5,8 +5,8 @@
 
 ## Current state
 
-- **Current chapter:** Ch 0 (in progress)
-- **Last verified checkpoint:** none yet
+- **Current chapter:** Ch 1 (next)
+- **Last verified checkpoint:** `chapter-00`
 - **Pulsely stage:** pre-v0 (no code)
 - **Lab services required right now:** none
 
@@ -14,7 +14,7 @@
 
 | Ch | Title | Status | Tag | Verification | Notes |
 |----|-------|--------|-----|--------------|-------|
-| 00 | How to Use This Book & Mindset Shift | in progress | | | |
+| 00 | How to Use This Book & Mindset Shift | ✅ done | `chapter-00` | answers checked against the chapter's invariants (no code by design) | race drill is proven empirically in Ch 17 |
 | 01 | What a Backend Is & the Request's Journey | pending | | | |
 | 02 | The Server as a Process | pending | | | |
 | 03 | OS & Runtime Fundamentals | pending | | | |
