@@ -1,0 +1,47 @@
+# resolver egress to root/TLD/auth (10.53.0.0/29): qdisc netem 30: parent 1:3 limit 1000 delay 20ms seed 6701127842821448173
+### 1. the cache hierarchy, measured (resolver cache is empty at this point)
+# a) api.pulsely.health, COLD: resolver walks root → .health → pulsely.health (3 upstream hops)
+api.pulsely.health. 60 IN A 203.0.113.10 api.pulsely.health. 60 IN A 203.0.113.12 api.pulsely.health. 60 IN A 203.0.113.11 ;; Query time: 86 msec 
+# b) portal.pulsely.health, a NEW name in the same zone: delegations already cached (1 upstream hop)
+portal.pulsely.health. 60 IN A 203.0.113.20 ;; Query time: 21 msec 
+# c) api.pulsely.health again, every 5 s: CACHED (0 upstream hops); the TTL counts down
+api.pulsely.health. 55 IN A 203.0.113.10 api.pulsely.health. 55 IN A 203.0.113.12 api.pulsely.health. 55 IN A 203.0.113.11 ;; Query time: 1 msec 
+api.pulsely.health. 50 IN A 203.0.113.12 api.pulsely.health. 50 IN A 203.0.113.11 api.pulsely.health. 50 IN A 203.0.113.10 ;; Query time: 1 msec 
+api.pulsely.health. 45 IN A 203.0.113.11 api.pulsely.health. 45 IN A 203.0.113.10 api.pulsely.health. 45 IN A 203.0.113.12 ;; Query time: 1 msec 
+
+### 2. dig +trace @10.53.0.2 api.pulsely.health   (the delegation walk, done by dig itself)
+
+; <<>> DiG 9.18.49-1~deb12u3-Debian <<>> +trace +nodnssec @10.53.0.2 api.pulsely.health
+; (1 server found)
+;; global options: +cmd
+.			86400	IN	NS	a.root-servers.lab.
+;; Received 105 bytes from 10.53.0.2#53(10.53.0.2) in 0 ms
+
+health.			86400	IN	NS	a.nic.health.
+;; Received 119 bytes from 10.53.0.2#53(a.root-servers.lab) in 0 ms
+
+pulsely.health.		86400	IN	NS	ns1.pulsely.health.
+;; Received 139 bytes from 10.53.0.3#53(a.nic.health) in 0 ms
+
+api.pulsely.health.	60	IN	A	203.0.113.12
+api.pulsely.health.	60	IN	A	203.0.113.11
+api.pulsely.health.	60	IN	A	203.0.113.10
+pulsely.health.		3600	IN	NS	ns1.pulsely.health.
+;; Received 207 bytes from 10.53.0.4#53(ns1.pulsely.health) in 0 ms
+
+
+### 3. round-robin: dig +short x5 via the resolver (rotation of the SAME three records)
+203.0.113.10 203.0.113.12 203.0.113.11 
+203.0.113.12 203.0.113.11 203.0.113.10 
+203.0.113.11 203.0.113.10 203.0.113.12 
+203.0.113.12 203.0.113.11 203.0.113.10 
+203.0.113.10 203.0.113.12 203.0.113.11 
+### 3b. which address comes FIRST over 300 queries (a client that takes the first answer goes there)
+    102 203.0.113.10
+     99 203.0.113.11
+     99 203.0.113.12
+
+### 4. Node: dns.lookup (OS path: honours /etc/hosts) vs dns.resolve4 (a real DNS query)
+127.0.0.1	api.pulsely.health
+dns.lookup   -> 127.0.0.1
+dns.resolve4 -> [{"address":"203.0.113.11","ttl":40},{"address":"203.0.113.10","ttl":40},{"address":"203.0.113.12","ttl":40}]

@@ -1,0 +1,9 @@
+; MOCK root zone for the Ch 5 lab. Synthetic; never served outside the lab network.
+$ORIGIN .
+$TTL 86400
+.                    IN SOA a.root-servers.lab. hostmaster.root-servers.lab. 2026112501 1800 900 604800 86400
+.                    IN NS  a.root-servers.lab.
+a.root-servers.lab.  IN A   10.53.0.2
+; delegation of the .health TLD, with glue
+health.              IN NS  a.nic.health.
+a.nic.health.        IN A   10.53.0.3

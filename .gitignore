@@ -12,6 +12,7 @@ coverage/
 *.pem
 !**/fixtures/**/*.pem
 *.pcap
+!docs/chapters/evidence/**/*.pcap
 # heap snapshots and profiles are large; keep summaries in docs instead
 *.heapsnapshot
 *.cpuprofile

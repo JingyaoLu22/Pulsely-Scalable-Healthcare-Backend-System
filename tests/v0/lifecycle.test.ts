@@ -77,6 +77,41 @@ describe('document upload (Ch 3 Exercise 4)', () => {
   });
 });
 
+describe('output backpressure (Ch 5 Exercise 4)', () => {
+  it('stops reading pipelined requests while the client is not reading responses, then catches up', async () => {
+    let handled = 0;
+    const big = Buffer.alloc(16 * 1024, 0x61); // 16 KiB response body
+    const pulsely = createServer(
+      () => {
+        handled++;
+        return { status: 200, headers: { 'Content-Type': 'text/plain' }, body: big };
+      },
+      { log: () => {} },
+    );
+    await new Promise<void>((resolve) => pulsely.server.listen(0, '127.0.0.1', resolve));
+    const { port } = pulsely.server.address() as AddressInfo;
+    try {
+      const c = await connect(port);
+      c.socket.pause(); // a slow reader: don't consume responses
+      const N = 2000; // 2,000 × 16 KiB ≈ 32 MB of responses, far beyond kernel buffers
+      await c.write(Array.from({ length: N }, () => get('/')).join(''));
+      await new Promise((r) => setTimeout(r, 400));
+      // With backpressure, the server stopped calling handlers once its writes stopped flushing.
+      expect(handled).toBeLessThan(N);
+      const stalledAt = handled;
+      // Start reading: every response arrives, in order, and the handler count catches up.
+      c.socket.resume();
+      for (let i = 0; i < N; i++) expect((await c.readResponse(5000)).body.length).toBe(big.length);
+      expect(handled).toBe(N);
+      expect(stalledAt).toBeGreaterThan(0);
+    } finally {
+      // server.close() waits for open connections, so destroy the client first
+      clients.splice(0).forEach((c) => c.destroy());
+      await new Promise<void>((r) => pulsely.server.close(() => r()));
+    }
+  });
+});
+
 describe('processStats (the three meters)', () => {
   it('reports memory, fds and CPU from inside the process', () => {
     const s = processStats();

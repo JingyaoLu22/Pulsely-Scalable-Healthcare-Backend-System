@@ -31,6 +31,12 @@ export interface ServerOptions extends ParserLimits {
    * closes, or keeps streaming after a 413, pins an fd forever (Ch 3).
    */
   lingerMs: number;
+  /**
+   * Honour socket.write() === false (Ch 5): stop answering/reading pipelined
+   * requests until 'drain'. `false` reproduces the pre-Ch 5 behaviour (buffer
+   * every response in process memory) for the before/after experiment.
+   */
+  respectBackpressure: boolean;
   log: (line: string) => void;
 }
 
@@ -41,6 +47,7 @@ export const DEFAULT_OPTIONS: ServerOptions = {
   requestTimeoutMs: 30_000,
   keepAliveTimeoutMs: 5_000,
   lingerMs: 2_000,
+  respectBackpressure: true,
   log: (line) => console.log(line),
 };
 
@@ -189,9 +196,13 @@ function handleConnection(
     }
   };
 
+  // Output backpressure (Ch 5): true while the client isn't reading our
+  // responses fast enough (socket.write() returned false).
+  let awaitingDrain = false;
+
   /** Pull as many COMPLETE requests off the buffer as it holds, answering each in order. */
   const drain = () => {
-    while (!closing) {
+    while (!closing && !awaitingDrain) {
       let frame;
       try {
         frame = tryParseRequest(buffer, options);
@@ -216,12 +227,31 @@ function handleConnection(
 
       // While draining, finish this request but tell the client we're hanging up.
       const keepAlive = request.keepAlive && !isDraining();
-      socket.write(serializeResponse(response, { keepAlive }));
+      const flushed = socket.write(serializeResponse(response, { keepAlive }));
       if (!keepAlive) {
         // The client asked to hang up (or spoke HTTP/1.0). We are the ACTIVE
         // closer, so this side's socket will pass through TIME_WAIT (Ch 2 §3).
         hangUp();
         return;
+      }
+      if (!flushed && options.respectBackpressure) {
+        // BACKPRESSURE (Ch 5 §6): write() returned false, so the kernel send
+        // buffer is full because the client is not reading (TCP flow control:
+        // its receive window is closed). Producing more responses would only
+        // pile them up in OUR memory. So stop: don't answer more pipelined
+        // requests, and stop READING new ones (pause), which lets TCP push the
+        // back-pressure all the way to the client. Resume on 'drain'. A client
+        // that never drains is cut off by the request timer (armed below,
+        // because unanswered requests remain buffered).
+        awaitingDrain = true;
+        socket.pause();
+        socket.once('drain', () => {
+          awaitingDrain = false;
+          if (closing) return;
+          socket.resume();
+          drain();
+        });
+        break;
       }
     }
     armTimers();

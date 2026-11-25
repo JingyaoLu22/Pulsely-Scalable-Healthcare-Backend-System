@@ -1,0 +1,4 @@
+# A recursive resolver for the mock DNS hierarchy (lab only).
+FROM alpine:3.20
+RUN apk add --no-cache unbound bind-tools iproute2 iproute2-tc
+CMD ["unbound", "-d", "-c", "/etc/unbound/unbound.conf"]

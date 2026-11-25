@@ -1,0 +1,54 @@
+===== client-closes: curl -s  http://127.0.0.1:3000/patients/p-1001
+{"id":"p-1001","mrn":"MRN-000001","name":"José Muñoz","birthDate":"1958-03-14"}
+--- ss -tan state time-wait (port 3000), taken right after: who holds TIME_WAIT?
+Recv-Q Send-Q Local Address:Port  Peer Address:PortProcess
+0      0          127.0.0.1:49934    127.0.0.1:3000       
+--- tcpdump -nn -S -r client-closes.pcap   (every segment; -S = absolute sequence numbers)
+--- tshark 'Follow TCP Stream' (the request bytes and the response bytes)
+
+===================================================================
+Follow: tcp,ascii
+Filter: tcp.stream eq 0
+Node 0: :0
+Node 1: :0
+===================================================================
+===== server-closes: curl -s -H Connection: close http://127.0.0.1:3001/patients/p-1001
+{"id":"p-1001","mrn":"MRN-000001","name":"José Muñoz","birthDate":"1958-03-14"}
+--- ss -tan state time-wait (port 3001), taken right after: who holds TIME_WAIT?
+Recv-Q Send-Q Local Address:Port  Peer Address:PortProcess
+0      0          127.0.0.1:35910    127.0.0.1:3001       
+--- tcpdump -nn -S -r server-closes.pcap   (every segment; -S = absolute sequence numbers)
+19:39:27.853195 IP 127.0.0.1.35910 > 127.0.0.1.3001: Flags [S], seq 1181227792, win 65495, options [mss 65495,sackOK,TS val 2724523524 ecr 0,nop,wscale 7], length 0
+19:39:27.853229 IP 127.0.0.1.3001 > 127.0.0.1.35910: Flags [S.], seq 2654043471, ack 1181227793, win 65483, options [mss 65495,sackOK,TS val 2724523524 ecr 2724523524,nop,wscale 7], length 0
+19:39:27.853243 IP 127.0.0.1.35910 > 127.0.0.1.3001: Flags [.], ack 2654043472, win 512, options [nop,nop,TS val 2724523524 ecr 2724523524], length 0
+19:39:27.853333 IP 127.0.0.1.35910 > 127.0.0.1.3001: Flags [P.], seq 1181227793:1181227905, ack 2654043472, win 512, options [nop,nop,TS val 2724523524 ecr 2724523524], length 112
+19:39:27.853339 IP 127.0.0.1.3001 > 127.0.0.1.35910: Flags [.], ack 1181227905, win 511, options [nop,nop,TS val 2724523524 ecr 2724523524], length 0
+19:39:27.858290 IP 127.0.0.1.3001 > 127.0.0.1.35910: Flags [P.], seq 2654043472:2654043680, ack 1181227905, win 512, options [nop,nop,TS val 2724523529 ecr 2724523524], length 208
+19:39:27.858325 IP 127.0.0.1.35910 > 127.0.0.1.3001: Flags [.], ack 2654043680, win 511, options [nop,nop,TS val 2724523529 ecr 2724523529], length 0
+19:39:27.858434 IP 127.0.0.1.35910 > 127.0.0.1.3001: Flags [F.], seq 1181227905, ack 2654043680, win 512, options [nop,nop,TS val 2724523529 ecr 2724523529], length 0
+19:39:27.858822 IP 127.0.0.1.3001 > 127.0.0.1.35910: Flags [F.], seq 2654043680, ack 1181227906, win 512, options [nop,nop,TS val 2724523529 ecr 2724523529], length 0
+19:39:27.858891 IP 127.0.0.1.35910 > 127.0.0.1.3001: Flags [.], ack 2654043681, win 512, options [nop,nop,TS val 2724523529 ecr 2724523529], length 0
+--- tshark 'Follow TCP Stream' (the request bytes and the response bytes)
+
+===================================================================
+Follow: tcp,ascii
+Filter: tcp.stream eq 0
+Node 0: 127.0.0.1:35910
+Node 1: 127.0.0.1:3001
+112
+GET /patients/p-1001 HTTP/1.1
+Host: 127.0.0.1:3001
+User-Agent: curl/7.88.1
+Accept: */*
+Connection: close
+
+
+	208
+HTTP/1.1 200 OK
+Date: Wed, 25 Nov 2026 19:39:27 GMT
+Content-Type: application/json
+Content-Length: 81
+Connection: close
+
+{"id":"p-1001","mrn":"MRN-000001","name":"Jos.. Mu..oz","birthDate":"1958-03-14"}
+===================================================================

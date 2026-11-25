@@ -1,0 +1,93 @@
+################ A1. sender RESPECTS write() === false
+--- t≈4 s: kernel view (ss -tmn). Receiver Recv-Q = bytes the slow app hasn't read; sender Send-Q = bytes not yet ACKed
+State Recv-Q  Send-Q       Local Address:Port        Peer Address:Port Process                                                     
+ESTAB 0       3928980          127.0.0.1:48486          127.0.0.1:5000 
+	 skmem:(r0,rb131072,t0,tb4194304,f3564,w3981844,o0,bl0,d0)
+ESTAB 2200835 0       [::ffff:127.0.0.1]:5000  [::ffff:127.0.0.1]:48486
+	 skmem:(r2364556,rb2393993,t0,tb2626560,f2932,w0,o0,bl0,d5)
+--- t≈4 s: 1 s of tcpdump on :5000. How many segments advertise a ZERO window (receiver buffer full)?
+segments captured: 38, with 'win 0': 2
+19:42:36.668917 IP 127.0.0.1.5000 > 127.0.0.1.48486: Flags [.], ack 375553, win 0, options [nop,nop,TS val 2724712339 ecr 2724712305], length 0
+19:42:37.371755 IP 127.0.0.1.5000 > 127.0.0.1.48486: Flags [.], ack 1661789, win 0, options [nop,nop,TS val 2724713042 ecr 2724713009], length 0
+--- sender samples (every 500 ms)
+{"role":"sender","mode":"respect","t":0.5,"appWrittenMB":6.6,"kernelAcceptedMB":6.5,"writableLengthMB":0.1,"writeReturnedFalse":3,"drainEvents":2,"rssMB":47.7,"externalMB":2}
+{"role":"sender","mode":"respect","t":1,"appWrittenMB":6.6,"kernelAcceptedMB":6.5,"writableLengthMB":0.1,"writeReturnedFalse":3,"drainEvents":2,"rssMB":48,"externalMB":2}
+{"role":"sender","mode":"respect","t":1.5,"appWrittenMB":8.1,"kernelAcceptedMB":8,"writableLengthMB":0.1,"writeReturnedFalse":4,"drainEvents":3,"rssMB":48.1,"externalMB":2}
+{"role":"sender","mode":"respect","t":2,"appWrittenMB":9.6,"kernelAcceptedMB":9.6,"writableLengthMB":0.1,"writeReturnedFalse":5,"drainEvents":4,"rssMB":48.2,"externalMB":2}
+{"role":"sender","mode":"respect","t":2.5,"appWrittenMB":9.6,"kernelAcceptedMB":9.6,"writableLengthMB":0.1,"writeReturnedFalse":5,"drainEvents":4,"rssMB":48.2,"externalMB":2}
+{"role":"sender","mode":"respect","t":3,"appWrittenMB":11.3,"kernelAcceptedMB":11.2,"writableLengthMB":0.1,"writeReturnedFalse":6,"drainEvents":5,"rssMB":48.2,"externalMB":2}
+{"role":"sender","mode":"respect","t":3.5,"appWrittenMB":11.3,"kernelAcceptedMB":11.2,"writableLengthMB":0.1,"writeReturnedFalse":6,"drainEvents":5,"rssMB":48.2,"externalMB":2}
+{"role":"sender","mode":"respect","t":4,"appWrittenMB":12.9,"kernelAcceptedMB":12.9,"writableLengthMB":0.1,"writeReturnedFalse":7,"drainEvents":6,"rssMB":48.2,"externalMB":2}
+{"role":"sender","mode":"respect","t":4.5,"appWrittenMB":12.9,"kernelAcceptedMB":12.9,"writableLengthMB":0.1,"writeReturnedFalse":7,"drainEvents":6,"rssMB":48.2,"externalMB":2}
+{"role":"sender","mode":"respect","t":5,"appWrittenMB":14.4,"kernelAcceptedMB":14.4,"writableLengthMB":0.1,"writeReturnedFalse":8,"drainEvents":7,"rssMB":48.2,"externalMB":2}
+{"role":"sender","mode":"respect","t":5.5,"appWrittenMB":14.4,"kernelAcceptedMB":14.4,"writableLengthMB":0.1,"writeReturnedFalse":8,"drainEvents":7,"rssMB":48.2,"externalMB":2}
+{"role":"sender","mode":"respect","t":6,"appWrittenMB":16.1,"kernelAcceptedMB":16,"writableLengthMB":0.1,"writeReturnedFalse":9,"drainEvents":8,"rssMB":48.2,"externalMB":2}
+{"role":"sender","mode":"respect","t":6.6,"appWrittenMB":17.7,"kernelAcceptedMB":17.6,"writableLengthMB":0.1,"writeReturnedFalse":10,"drainEvents":9,"rssMB":48.5,"externalMB":2}
+{"role":"sender","mode":"respect","t":7.1,"appWrittenMB":17.7,"kernelAcceptedMB":17.6,"writableLengthMB":0.1,"writeReturnedFalse":10,"drainEvents":9,"rssMB":48.5,"externalMB":2}
+{"role":"sender","mode":"respect","t":7.6,"appWrittenMB":19.3,"kernelAcceptedMB":19.2,"writableLengthMB":0.1,"writeReturnedFalse":11,"drainEvents":10,"rssMB":48.5,"externalMB":2}
+{"role":"sender","mode":"respect","t":8,"appWrittenMB":19.3,"kernelAcceptedMB":19.2,"writableLengthMB":0.1,"writeReturnedFalse":11,"drainEvents":10,"rssMB":48.5,"externalMB":2,"final":true}
+
+################ A2. sender IGNORES write() === false (the §6 pitfall)
+--- t≈4 s: kernel view (ss -tmn). Receiver Recv-Q = bytes the slow app hasn't read; sender Send-Q = bytes not yet ACKed
+State Recv-Q  Send-Q       Local Address:Port        Peer Address:Port Process                                                    
+ESTAB 0       3511369          127.0.0.1:58070          127.0.0.1:5000 
+	 skmem:(r0,rb131072,t0,tb4194304,f567,w3558857,o0,bl0,d0)
+ESTAB 2290819 0       [::ffff:127.0.0.1]:5000  [::ffff:127.0.0.1]:58070
+	 skmem:(r2389269,rb2393993,t0,tb2626560,f2795,w0,o0,bl0,d6)
+--- t≈4 s: 1 s of tcpdump on :5000. How many segments advertise a ZERO window (receiver buffer full)?
+segments captured: 39, with 'win 0': 2
+19:42:45.440589 IP 127.0.0.1.5000 > 127.0.0.1.58070: Flags [.], ack 654831, win 0, options [nop,nop,TS val 2724721111 ecr 2724721074], length 0
+19:42:45.788522 IP 127.0.0.1.5000 > 127.0.0.1.58070: Flags [.], ack 1309661, win 0, options [nop,nop,TS val 2724721459 ecr 2724721425], length 0
+--- sender samples (every 500 ms)
+{"role":"sender","mode":"ignore","t":0.5,"appWrittenMB":149034,"kernelAcceptedMB":2.7,"writableLengthMB":149031.3,"writeReturnedFalse":2384502,"drainEvents":0,"rssMB":282.3,"externalMB":2}
+{"role":"sender","mode":"ignore","t":1,"appWrittenMB":299722,"kernelAcceptedMB":2.7,"writableLengthMB":299719.3,"writeReturnedFalse":4795510,"drainEvents":0,"rssMB":423.7,"externalMB":2}
+{"role":"sender","mode":"ignore","t":1.5,"appWrittenMB":437907,"kernelAcceptedMB":2.7,"writableLengthMB":437904.3,"writeReturnedFalse":7006470,"drainEvents":0,"rssMB":684.7,"externalMB":2}
+{"role":"sender","mode":"ignore","t":2,"appWrittenMB":557624,"kernelAcceptedMB":2.7,"writableLengthMB":557621.3,"writeReturnedFalse":8921942,"drainEvents":0,"rssMB":632.1,"externalMB":2}
+{"role":"sender","mode":"ignore","t":2.5,"appWrittenMB":690493,"kernelAcceptedMB":2.7,"writableLengthMB":690490.3,"writeReturnedFalse":11047846,"drainEvents":0,"rssMB":910.7,"externalMB":2}
+{"role":"sender","mode":"ignore","t":3,"appWrittenMB":800384,"kernelAcceptedMB":2.7,"writableLengthMB":800381.3,"writeReturnedFalse":12806102,"drainEvents":0,"rssMB":1074.2,"externalMB":2}
+{"role":"sender","mode":"ignore","t":3.5,"appWrittenMB":915349,"kernelAcceptedMB":2.7,"writableLengthMB":915346.3,"writeReturnedFalse":14645542,"drainEvents":0,"rssMB":1255,"externalMB":2}
+{"role":"sender","mode":"ignore","t":4,"appWrittenMB":1001795,"kernelAcceptedMB":2.7,"writableLengthMB":1001792.3,"writeReturnedFalse":16028678,"drainEvents":0,"rssMB":1172.4,"externalMB":2}
+{"role":"sender","mode":"ignore","t":4.5,"appWrittenMB":1145245,"kernelAcceptedMB":2.7,"writableLengthMB":1145242.3,"writeReturnedFalse":18323878,"drainEvents":0,"rssMB":1399,"externalMB":2}
+{"role":"sender","mode":"ignore","t":4.6,"appWrittenMB":1145552,"kernelAcceptedMB":2.7,"writableLengthMB":1145549.3,"writeReturnedFalse":18328790,"drainEvents":0,"rssMB":1536.1,"externalMB":2,"final":true}
+
+################ B1. Pulsely v0, backpressure IGNORED (PULSELY_BACKPRESSURE=0): a slow reader pipelines 200,000 GETs
+{"requestsQueuedByClient":150682,"requestsTheServerHasRead":149121,"clientStillBuffering":true}
+--- v0 [stats] timeline (rss / heapUsed / external, KB)
+/pulsely/labs/ch05/ex4-backpressure.sh: 38: kill: No such process
+
+<anonymous_script>:1
+
+
+SyntaxError: Unexpected end of JSON input
+    at JSON.parse (<anonymous>)
+    at [eval]:3:22
+    at runScriptInThisContext (node:internal/vm:219:10)
+    at node:internal/process/execution:485:12
+    at [eval]-wrapper:6:24
+    at runScriptInContext (node:internal/process/execution:483:60)
+    at evalFunction (node:internal/process/execution:317:30)
+    at evalTypeScript (node:internal/process/execution:329:3)
+    at node:internal/main/eval_string:71:3
+
+Node.js v26.13.1
+
+################ B2. Pulsely v0, backpressure RESPECTED (default): the same slow reader
+{"requestsQueuedByClient":158925,"requestsTheServerHasRead":157364,"clientStillBuffering":true}
+--- v0 [stats] timeline (rss / heapUsed / external, KB)
+/pulsely/labs/ch05/ex4-backpressure.sh: 38: kill: No such process
+
+<anonymous_script>:1
+
+
+SyntaxError: Unexpected end of JSON input
+    at JSON.parse (<anonymous>)
+    at [eval]:3:22
+    at runScriptInThisContext (node:internal/vm:219:10)
+    at node:internal/process/execution:485:12
+    at [eval]-wrapper:6:24
+    at runScriptInContext (node:internal/process/execution:483:60)
+    at evalFunction (node:internal/process/execution:317:30)
+    at evalTypeScript (node:internal/process/execution:329:3)
+    at node:internal/main/eval_string:71:3
+
+Node.js v26.13.1

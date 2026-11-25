@@ -1,0 +1,79 @@
+################ A1. sender RESPECTS write() === false
+--- t≈4 s: kernel view (ss -tmn). Receiver Recv-Q = bytes the slow app hasn't read; sender Send-Q = bytes not yet ACKed
+State Recv-Q  Send-Q       Local Address:Port        Peer Address:Port Process                                                    
+ESTAB 0       2937382          127.0.0.1:41414          127.0.0.1:5000 
+	 skmem:(r0,rb131072,t0,tb4194304,f986,w2976806,o0,bl0,d0)
+ESTAB 4448559 0       [::ffff:127.0.0.1]:5000  [::ffff:127.0.0.1]:41414
+	 skmem:(r4541120,rb4545646,t0,tb2626560,f1344,w0,o0,bl0,d6)
+--- t≈4 s: 1 s of tcpdump on :5000. How many segments advertise a ZERO window (receiver buffer full)?
+segments captured: 42, with 'win 0': 2
+19:43:39.867526 IP 127.0.0.1.5000 > 127.0.0.1.41414: Flags [.], ack 719409, win 0, options [nop,nop,TS val 2724775538 ecr 2724775538], length 0
+19:43:40.095715 IP 127.0.0.1.5000 > 127.0.0.1.41414: Flags [.], ack 1570697, win 0, options [nop,nop,TS val 2724775766 ecr 2724775728], length 0
+--- sender samples (every 500 ms)
+{"role":"sender","mode":"respect","t":0.5,"appWrittenMB":8,"kernelAcceptedMB":7.9,"writableLengthMB":0.1,"writeReturnedFalse":2,"drainEvents":1,"rssMB":55.7,"externalMB":9.9}
+{"role":"sender","mode":"respect","t":1,"appWrittenMB":9.5,"kernelAcceptedMB":9.4,"writableLengthMB":0.1,"writeReturnedFalse":3,"drainEvents":2,"rssMB":57.6,"externalMB":11.4}
+{"role":"sender","mode":"respect","t":1.5,"appWrittenMB":10.5,"kernelAcceptedMB":10.5,"writableLengthMB":0,"writeReturnedFalse":3,"drainEvents":3,"rssMB":58.6,"externalMB":12.4}
+{"role":"sender","mode":"respect","t":2,"appWrittenMB":11,"kernelAcceptedMB":10.9,"writableLengthMB":0.1,"writeReturnedFalse":4,"drainEvents":3,"rssMB":59.1,"externalMB":12.9}
+{"role":"sender","mode":"respect","t":2.5,"appWrittenMB":12.5,"kernelAcceptedMB":12.4,"writableLengthMB":0.1,"writeReturnedFalse":5,"drainEvents":4,"rssMB":60.6,"externalMB":14.4}
+{"role":"sender","mode":"respect","t":3,"appWrittenMB":12.5,"kernelAcceptedMB":12.4,"writableLengthMB":0.1,"writeReturnedFalse":5,"drainEvents":4,"rssMB":60.9,"externalMB":14.4}
+{"role":"sender","mode":"respect","t":3.5,"appWrittenMB":14.1,"kernelAcceptedMB":14.1,"writableLengthMB":0.1,"writeReturnedFalse":6,"drainEvents":5,"rssMB":62.9,"externalMB":16}
+{"role":"sender","mode":"respect","t":4,"appWrittenMB":14.1,"kernelAcceptedMB":14.1,"writableLengthMB":0.1,"writeReturnedFalse":6,"drainEvents":5,"rssMB":63,"externalMB":16}
+{"role":"sender","mode":"respect","t":4.5,"appWrittenMB":15.6,"kernelAcceptedMB":15.6,"writableLengthMB":0.1,"writeReturnedFalse":7,"drainEvents":6,"rssMB":64.5,"externalMB":17.5}
+{"role":"sender","mode":"respect","t":5,"appWrittenMB":16.6,"kernelAcceptedMB":16.6,"writableLengthMB":0,"writeReturnedFalse":7,"drainEvents":7,"rssMB":65,"externalMB":3}
+{"role":"sender","mode":"respect","t":5.5,"appWrittenMB":17.1,"kernelAcceptedMB":17.1,"writableLengthMB":0.1,"writeReturnedFalse":8,"drainEvents":7,"rssMB":65.2,"externalMB":3.5}
+{"role":"sender","mode":"respect","t":6,"appWrittenMB":18.8,"kernelAcceptedMB":18.7,"writableLengthMB":0.1,"writeReturnedFalse":9,"drainEvents":8,"rssMB":65.4,"externalMB":5.1}
+{"role":"sender","mode":"respect","t":6.5,"appWrittenMB":18.8,"kernelAcceptedMB":18.7,"writableLengthMB":0.1,"writeReturnedFalse":9,"drainEvents":8,"rssMB":65.6,"externalMB":5.1}
+{"role":"sender","mode":"respect","t":7,"appWrittenMB":20.3,"kernelAcceptedMB":20.2,"writableLengthMB":0.1,"writeReturnedFalse":10,"drainEvents":9,"rssMB":65.6,"externalMB":6.6}
+{"role":"sender","mode":"respect","t":7.5,"appWrittenMB":20.3,"kernelAcceptedMB":20.2,"writableLengthMB":0.1,"writeReturnedFalse":10,"drainEvents":9,"rssMB":65.7,"externalMB":6.6}
+{"role":"sender","mode":"respect","t":8,"appWrittenMB":21.8,"kernelAcceptedMB":21.7,"writableLengthMB":0.1,"writeReturnedFalse":11,"drainEvents":10,"rssMB":65.9,"externalMB":8.1,"final":true}
+
+################ A2. sender IGNORES write() === false (the §6 pitfall)
+--- t≈4 s: kernel view (ss -tmn). Receiver Recv-Q = bytes the slow app hasn't read; sender Send-Q = bytes not yet ACKed
+State Recv-Q  Send-Q       Local Address:Port        Peer Address:Port Process                                                     
+ESTAB 0       3143184          127.0.0.1:38380          127.0.0.1:5000 
+	 skmem:(r0,rb131072,t0,tb4194304,f1392,w3185296,o0,bl0,d0)
+ESTAB 2157615 0       [::ffff:127.0.0.1]:5000  [::ffff:127.0.0.1]:38380
+	 skmem:(r2339843,rb2393993,t0,tb2626560,f3069,w0,o0,bl0,d6)
+--- t≈4 s: 1 s of tcpdump on :5000. How many segments advertise a ZERO window (receiver buffer full)?
+segments captured: 39, with 'win 0': 2
+19:43:48.051736 IP 127.0.0.1.5000 > 127.0.0.1.38380: Flags [.], ack 614061, win 0, options [nop,nop,TS val 2724783722 ecr 2724783685], length 0
+19:43:48.475362 IP 127.0.0.1.5000 > 127.0.0.1.38380: Flags [.], ack 1358694, win 0, options [nop,nop,TS val 2724784146 ecr 2724784113], length 0
+--- sender samples (every 500 ms)
+{"role":"sender","mode":"ignore","t":0.5,"appWrittenMB":20.5,"kernelAcceptedMB":6.5,"writableLengthMB":14,"writeReturnedFalse":284,"drainEvents":2,"rssMB":68.6,"externalMB":22.4}
+{"role":"sender","mode":"ignore","t":1,"appWrittenMB":41,"kernelAcceptedMB":6.5,"writableLengthMB":34.5,"writeReturnedFalse":612,"drainEvents":2,"rssMB":84,"externalMB":36.4}
+{"role":"sender","mode":"ignore","t":1.5,"appWrittenMB":61.5,"kernelAcceptedMB":6.6,"writableLengthMB":54.9,"writeReturnedFalse":940,"drainEvents":2,"rssMB":104.7,"externalMB":56.9}
+{"role":"sender","mode":"ignore","t":2,"appWrittenMB":82.5,"kernelAcceptedMB":6.6,"writableLengthMB":75.9,"writeReturnedFalse":1276,"drainEvents":2,"rssMB":126.7,"externalMB":77.9}
+{"role":"sender","mode":"ignore","t":2.5,"appWrittenMB":103,"kernelAcceptedMB":6.6,"writableLengthMB":96.4,"writeReturnedFalse":1604,"drainEvents":2,"rssMB":147.2,"externalMB":98.4}
+{"role":"sender","mode":"ignore","t":3,"appWrittenMB":123,"kernelAcceptedMB":6.6,"writableLengthMB":116.4,"writeReturnedFalse":1924,"drainEvents":2,"rssMB":167.3,"externalMB":118.4}
+{"role":"sender","mode":"ignore","t":3.5,"appWrittenMB":143.5,"kernelAcceptedMB":6.6,"writableLengthMB":136.9,"writeReturnedFalse":2252,"drainEvents":2,"rssMB":188.1,"externalMB":138.9}
+{"role":"sender","mode":"ignore","t":4,"appWrittenMB":164,"kernelAcceptedMB":6.6,"writableLengthMB":157.4,"writeReturnedFalse":2580,"drainEvents":2,"rssMB":208.6,"externalMB":159.4}
+{"role":"sender","mode":"ignore","t":4.5,"appWrittenMB":184,"kernelAcceptedMB":6.6,"writableLengthMB":177.4,"writeReturnedFalse":2900,"drainEvents":2,"rssMB":228.6,"externalMB":179.4}
+{"role":"sender","mode":"ignore","t":5,"appWrittenMB":204,"kernelAcceptedMB":6.6,"writableLengthMB":197.4,"writeReturnedFalse":3220,"drainEvents":2,"rssMB":248.8,"externalMB":199.4}
+{"role":"sender","mode":"ignore","t":5.5,"appWrittenMB":224.5,"kernelAcceptedMB":6.6,"writableLengthMB":217.9,"writeReturnedFalse":3548,"drainEvents":2,"rssMB":269.3,"externalMB":219.9}
+{"role":"sender","mode":"ignore","t":6,"appWrittenMB":244.5,"kernelAcceptedMB":6.6,"writableLengthMB":237.9,"writeReturnedFalse":3868,"drainEvents":2,"rssMB":289.4,"externalMB":239.9}
+{"role":"sender","mode":"ignore","t":6.5,"appWrittenMB":264.5,"kernelAcceptedMB":6.6,"writableLengthMB":257.9,"writeReturnedFalse":4188,"drainEvents":2,"rssMB":309.7,"externalMB":259.9}
+{"role":"sender","mode":"ignore","t":7,"appWrittenMB":284.5,"kernelAcceptedMB":6.6,"writableLengthMB":277.9,"writeReturnedFalse":4508,"drainEvents":2,"rssMB":329.8,"externalMB":279.9}
+{"role":"sender","mode":"ignore","t":7.5,"appWrittenMB":305,"kernelAcceptedMB":6.6,"writableLengthMB":298.4,"writeReturnedFalse":4836,"drainEvents":2,"rssMB":350.4,"externalMB":300.4}
+{"role":"sender","mode":"ignore","t":8,"appWrittenMB":324.5,"kernelAcceptedMB":6.6,"writableLengthMB":317.9,"writeReturnedFalse":5148,"drainEvents":2,"rssMB":370.1,"externalMB":319.9,"final":true}
+
+################ B1. Pulsely v0, backpressure IGNORED (PULSELY_BACKPRESSURE=0): a slow reader pipelines 200,000 GETs
+{"requestsQueuedByClient":200000,"requestsTheServerHasRead":200000,"clientStillBuffering":false}
+--- v0 [stats] timeline (rss / heapUsed / external, KB)
+  19:43:52  rss=  64076  heapUsed=   6417  external=   2769
+  19:43:53  rss= 246860  heapUsed=  35535  external=  84356
+  19:43:54  rss= 246860  heapUsed=  35597  external=  84356
+  19:43:55  rss= 246860  heapUsed=  35624  external=  84356
+  19:43:56  rss= 246860  heapUsed=  35650  external=  84356
+  19:43:57  rss= 246860  heapUsed=  35695  external=  84356
+  19:43:58  rss= 246860  heapUsed=  35733  external=  84356
+
+################ B2. Pulsely v0, backpressure RESPECTED (default): the same slow reader
+{"requestsQueuedByClient":143021,"requestsTheServerHasRead":141460,"clientStillBuffering":true}
+--- v0 [stats] timeline (rss / heapUsed / external, KB)
+  19:44:00  rss=  56976  heapUsed=   5583  external=   2594
+  19:44:01  rss=  68836  heapUsed=   6995  external=   3871
+  19:44:02  rss=  68836  heapUsed=   7024  external=   3871
+  19:44:03  rss=  68836  heapUsed=   6317  external=   3871
+  19:44:04  rss=  68836  heapUsed=   6351  external=   3871
+  19:44:05  rss=  68836  heapUsed=   6391  external=   3871
+  19:44:06  rss=  68836  heapUsed=   6424  external=   3871

@@ -1,0 +1,5 @@
+health. {
+    file /zones/health.zone
+    log
+    errors
+}

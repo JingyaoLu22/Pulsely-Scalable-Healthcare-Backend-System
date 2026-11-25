@@ -1,0 +1,5 @@
+. {
+    file /zones/root.zone
+    log
+    errors
+}

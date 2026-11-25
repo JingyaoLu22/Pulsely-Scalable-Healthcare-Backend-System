@@ -1,0 +1,9 @@
+; MOCK .health TLD zone for the Ch 5 lab.
+$ORIGIN health.
+$TTL 86400
+@            IN SOA a.nic.health. hostmaster.nic.health. 2026112501 1800 900 604800 86400
+@            IN NS  a.nic.health.
+a.nic        IN A   10.53.0.3
+; delegation of pulsely.health to its authoritative server, with glue
+pulsely      IN NS  ns1.pulsely.health.
+ns1.pulsely  IN A   10.53.0.4

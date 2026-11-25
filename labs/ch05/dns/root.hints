@@ -1,0 +1,3 @@
+; root hints for the lab resolver: the MOCK root, not the Internet's
+.                     3600000 IN NS a.root-servers.lab.
+a.root-servers.lab.   3600000 IN A  10.53.0.2

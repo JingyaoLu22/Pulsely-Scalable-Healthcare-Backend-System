@@ -1,0 +1,13 @@
+; MOCK authoritative zone for pulsely.health (Ch 5 lab). Addresses are in
+; TEST-NET-3 (203.0.113.0/24, RFC 5737), reserved for documentation.
+$ORIGIN pulsely.health.
+$TTL 3600
+@       IN SOA ns1.pulsely.health. hostmaster.pulsely.health. 2026112501 1800 900 604800 60
+@       IN NS  ns1.pulsely.health.
+ns1     IN A   10.53.0.4
+; three A records → round-robin "distribution" (not balancing), TTL 60 s
+api  60 IN A   203.0.113.10
+api  60 IN A   203.0.113.11
+api  60 IN A   203.0.113.12
+; a second name in the same zone, to show the resolver's DELEGATION cache
+portal 60 IN A 203.0.113.20

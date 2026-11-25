@@ -1,0 +1,41 @@
+# Ch 5 lab: a MOCK DNS hierarchy (root → .health TLD → pulsely.health) plus a
+# recursive resolver and a client, on a private network. `docker compose` is
+# used here as a tool (Appendix A); its internals are Ch 36.
+name: pulsely-ch05-dns
+networks:
+  dns:
+    ipam:
+      config:
+        - subnet: 10.53.0.0/24
+services:
+  root:
+    image: coredns/coredns:1.12.1
+    command: ["-conf", "/etc/coredns/Corefile.root"]
+    volumes: ["./:/etc/coredns:ro", "./zones:/zones:ro"]
+    networks: { dns: { ipv4_address: 10.53.0.2 } }
+  tld:
+    image: coredns/coredns:1.12.1
+    command: ["-conf", "/etc/coredns/Corefile.tld"]
+    volumes: ["./:/etc/coredns:ro", "./zones:/zones:ro"]
+    networks: { dns: { ipv4_address: 10.53.0.3 } }
+  auth:
+    image: coredns/coredns:1.12.1
+    command: ["-conf", "/etc/coredns/Corefile.auth"]
+    volumes: ["./:/etc/coredns:ro", "./zones:/zones:ro"]
+    networks: { dns: { ipv4_address: 10.53.0.4 } }
+  resolver:
+    image: pulsely-lab-unbound
+    cap_add: [NET_ADMIN]   # lets the lab add netem delay to upstream queries
+    volumes:
+      - ./unbound.conf:/etc/unbound/unbound.conf:ro
+      - ./root.hints:/etc/unbound/root.hints:ro
+    networks: { dns: { ipv4_address: 10.53.0.10 } }
+  client:
+    image: pulsely-lab-ch05
+    command: ["sleep", "infinity"]
+    dns: [10.53.0.10]
+    # /etc/hosts override, to show that dns.lookup() (OS resolver path) and
+    # dns.resolve() (a real DNS query) can disagree (Ch 5 §4)
+    extra_hosts: ["api.pulsely.health:127.0.0.1"]
+    volumes: ["../../..:/pulsely:ro"]
+    networks: { dns: { ipv4_address: 10.53.0.20 } }

@@ -14,6 +14,7 @@
  *                      PULSELY_GRACEFUL=0 disables the handler (the "before" baseline).
  *   SIGUSR2          → print one JSON line of process stats (the three meters).
  *   PULSELY_STATS_INTERVAL_MS=N → print that stats line every N ms.
+ *   PULSELY_BACKPRESSURE=0 → ignore socket.write() === false (pre-Ch 5 behaviour).
  */
 import { createApp } from './app.js';
 import { createServer, DEFAULT_OPTIONS, type ServerOptions } from './server.js';
@@ -43,6 +44,7 @@ const options: Partial<ServerOptions> = {
   headersTimeoutMs: intFromEnv('PULSELY_HEADERS_TIMEOUT_MS', DEFAULT_OPTIONS.headersTimeoutMs),
   requestTimeoutMs: intFromEnv('PULSELY_REQUEST_TIMEOUT_MS', DEFAULT_OPTIONS.requestTimeoutMs),
   keepAliveTimeoutMs: intFromEnv('PULSELY_KEEPALIVE_TIMEOUT_MS', DEFAULT_OPTIONS.keepAliveTimeoutMs),
+  respectBackpressure: process.env.PULSELY_BACKPRESSURE !== '0',
   log: quiet ? () => {} : (line) => console.log(line),
 };
 

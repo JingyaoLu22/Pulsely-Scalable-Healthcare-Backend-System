@@ -1,0 +1,6 @@
+pulsely.health. {
+    file /zones/pulsely.health.zone
+    loadbalance round_robin
+    log
+    errors
+}
