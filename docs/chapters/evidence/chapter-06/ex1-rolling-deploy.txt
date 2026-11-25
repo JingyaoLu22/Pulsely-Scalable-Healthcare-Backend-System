@@ -1,0 +1,39 @@
+################ A. rolling deploy WITH readiness flip (+3 s) then drain
+## A: PULSELY_READINESS_DRAIN_DELAY_MS=3000
+  t≈3s  stop app1 (SIGTERM)
+  app1 stopped; start it again
+  stop app2 (SIGTERM)
+  app2 stopped; start it again
+  completed=1139378 rps=47470.33 p99=2.51ms max=43.4ms
+  statuses={"200":1139378} non-200=0  dropped=0 requestTimeouts=0 refused=0
+    app1: [shutdown] SIGTERM: /readyz now 503; serving for 3000 ms while the LB notices
+    app1: [shutdown] draining 1 connection(s), deadline 10000 ms
+    app1: [shutdown] drained 1 connection(s) in 3002 ms total; exiting
+    app2: [shutdown] SIGTERM: /readyz now 503; serving for 3000 ms while the LB notices
+    app2: [shutdown] draining 32 connection(s), deadline 10000 ms
+    app2: [shutdown] drained 32 connection(s) in 3002 ms total; exiting
+
+################ B. rolling deploy WITHOUT the readiness delay
+## B: PULSELY_READINESS_DRAIN_DELAY_MS=0
+  t≈3s  stop app1 (SIGTERM)
+  app1 stopped; start it again
+  stop app2 (SIGTERM)
+  app2 stopped; start it again
+  completed=1070022 rps=44580.76 p99=2.3ms max=1020.2ms
+  statuses={"200":1069487,"503":535} non-200=535  dropped=0 requestTimeouts=0 refused=0
+    edge non-200:   32 -> 503 flags=UC
+    edge non-200:  503 -> 503 flags=UO,UF
+    app2: [shutdown] SIGTERM: /readyz now 503; serving for 0 ms while the LB notices
+    app2: [shutdown] draining 33 connection(s), deadline 10000 ms
+    app2: [shutdown] drained 33 connection(s) in 8 ms total; exiting
+    app1: [shutdown] SIGTERM: /readyz now 503; serving for 0 ms while the LB notices
+    app1: [shutdown] draining 33 connection(s), deadline 10000 ms
+    app1: [shutdown] drained 33 connection(s) in 6 ms total; exiting
+
+################ C. CRASH: SIGKILL app1 under load (no drain at all)
+  t≈4s  kill -9 app1
+  completed=352983 rps=29410.63 p99=2.98ms max=3016.41ms
+  statuses={"200":352403,"503":580} non-200=580  dropped=0 requestTimeouts=0 refused=0
+    edge non-200:   18 -> 503 flags=UC
+    edge non-200:  560 -> 503 flags=UO,UF
+    edge non-200:    2 -> 503 flags=URX,UF

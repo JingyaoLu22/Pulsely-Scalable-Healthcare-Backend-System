@@ -26,9 +26,14 @@
  *           all C bodies in memory at the same time.
  *
  *   stream  --requests N [--path /]
+ *
+ *   Any mode: --tls 1 --ca ca.pem [--servername api.pulsely.local] speaks
+ *   HTTP/1.1 over TLS (Ch 6: load through the TLS-terminating edge).
  *           One connection, N sequential keep-alive requests (syscall profiling).
  */
+import fs from 'node:fs';
 import net from 'node:net';
+import tls from 'node:tls';
 import { performance } from 'node:perf_hooks';
 
 // ───────────────────────────── argument parsing ─────────────────────────────
@@ -40,6 +45,9 @@ const str = (k: string, d: string) => args.get(k) ?? d;
 
 const host = str('host', '127.0.0.1');
 const port = num('port', 3000);
+const useTls = str('tls', '0') === '1';
+const tlsCa = useTls && args.has('ca') ? fs.readFileSync(str('ca', '')) : undefined;
+const servername = str('servername', host);
 const progress = (msg: string) => process.stderr.write(`[loadgen] ${msg}\n`);
 
 // ───────────────────────────── a tiny HTTP/1.1 client ─────────────────────────────
@@ -74,6 +82,12 @@ class Conn {
 
   static open(): Promise<Conn> {
     return new Promise((resolve, reject) => {
+      if (useTls) {
+        const s = tls.connect({ port, host, ca: tlsCa, servername, ALPNProtocols: ['http/1.1'] });
+        s.once('secureConnect', () => resolve(new Conn(s)));
+        s.once('error', reject);
+        return;
+      }
       const s = net.connect(port, host);
       s.once('connect', () => resolve(new Conn(s)));
       s.once('error', reject);
@@ -122,7 +136,7 @@ class Conn {
 
 function buildRequest(method: string, path: string, body: Buffer, extra = ''): string {
   return (
-    `${method} ${path} HTTP/1.1\r\nHost: ${host}:${port}\r\n` +
+    `${method} ${path} HTTP/1.1\r\nHost: ${useTls ? servername : host}:${port}\r\n` +
     (body.length ? `Content-Type: application/json\r\nContent-Length: ${body.length}\r\n` : '') +
     extra +
     '\r\n'

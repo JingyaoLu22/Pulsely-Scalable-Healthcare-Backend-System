@@ -1,0 +1,29 @@
+# Ch 6 Exercise 4: a shared cache (Varnish, standing in for a CDN) in front of
+# Pulsely v0. Selectable policy: VCL=safe|unsafe, UNSAFE_APP=0|1.
+name: pulsely-cache
+networks:
+  cache:
+    ipam:
+      config:
+        - subnet: 10.70.0.0/24
+services:
+  app:
+    image: node:26-bookworm-slim
+    working_dir: /pulsely
+    command: ["node", "dist/src/v0/main.js"]
+    volumes: ["../../..:/pulsely:ro"]
+    environment:
+      PORT: "3000"
+      PULSELY_QUIET: "1"
+      PULSELY_LAB_UNSAFE_CHART_CACHE: "${UNSAFE_APP:-0}"
+    networks: { cache: { ipv4_address: 10.70.0.10 } }
+  varnish:
+    image: varnish:7.6
+    command: ["varnishd", "-F", "-f", "/etc/varnish/${VCL:-safe}.vcl", "-a", ":8080", "-s", "malloc,64m"]
+    volumes: ["./:/etc/varnish:ro"]
+    depends_on: [app]
+    networks: { cache: { ipv4_address: 10.70.0.2 } }
+  client:
+    image: pulsely-lab-ch06
+    command: ["sleep", "infinity"]
+    networks: { cache: { ipv4_address: 10.70.0.100 } }

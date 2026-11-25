@@ -1,0 +1,71 @@
+# Pulsely dev EDGE (Ch 6): Envoy (TLS termination, h2/h3, L7 round-robin,
+# active readiness checks) in front of two Pulsely v0 instances that serve the
+# RE-ENCRYPTED internal hop over TLS (ADR-006).
+#
+#   sh infrastructure/edge/certs/make-certs.sh     # once: local CA + certs
+#   npm run build                                  # v0 runs from dist/
+#   docker compose -f infrastructure/edge/compose.yaml up -d
+#   docker compose -f infrastructure/edge/compose.yaml --profile lab up -d   # + the lab client
+#
+# `docker compose` is used here as a tool (Appendix A); Ch 36 explains it.
+name: pulsely-edge
+
+networks:
+  edge:
+    ipam:
+      config:
+        - subnet: 10.60.0.0/24
+
+x-app: &app
+  image: node:26-bookworm-slim
+  working_dir: /pulsely
+  command: ["node", "dist/src/v0/main.js"]
+  volumes:
+    - ../..:/pulsely:ro
+    - ./certs/out:/certs:ro
+  environment:
+    PORT: "3443"
+    PULSELY_TLS_CERT_FILE: /certs/internal.fullchain.pem
+    PULSELY_TLS_KEY_FILE: /certs/internal.key
+    PULSELY_TRUSTED_PROXIES: "10.60.0.2"          # the edge, and ONLY the edge
+    # > 2 failed checks × 1 s interval. (Override with 0 to see why it matters.)
+    PULSELY_READINESS_DRAIN_DELAY_MS: "${PULSELY_READINESS_DRAIN_DELAY_MS:-3000}"
+    PULSELY_DRAIN_TIMEOUT_MS: "10000"
+  stop_grace_period: 20s                          # > readiness delay + drain timeout
+
+services:
+  edge:
+    image: envoyproxy/envoy:v1.32.3
+    # flush access logs every 100 ms (default 10 s) so lab scripts can read them promptly
+    command: ["envoy", "-c", "/etc/envoy/envoy.yaml", "--log-level", "warn", "--file-flush-interval-msec", "100"]
+    volumes:
+      - ./envoy.yaml:/etc/envoy/envoy.yaml:ro
+      - ./certs/out:/certs:ro
+    ports:                                        # host access, loopback only
+      - "127.0.0.1:8080:8080"
+      - "127.0.0.1:8443:8443/tcp"
+      - "127.0.0.1:8443:8443/udp"
+      - "127.0.0.1:9901:9901"
+    networks: { edge: { ipv4_address: 10.60.0.2 } }
+    depends_on: [app1, app2]
+
+  app1:
+    <<: *app
+    hostname: app1
+    networks: { edge: { ipv4_address: 10.60.0.11 } }
+
+  app2:
+    <<: *app
+    hostname: app2
+    networks: { edge: { ipv4_address: 10.60.0.12 } }
+
+  client:
+    profiles: [lab]
+    image: pulsely-lab-ch06
+    command: ["sleep", "infinity"]
+    cap_add: [NET_ADMIN]                          # tc/netem for the HOL demo
+    volumes:
+      - ../..:/pulsely:ro
+      - ./certs/out:/certs:ro
+    extra_hosts: ["api.pulsely.local:10.60.0.2"]
+    networks: { edge: { ipv4_address: 10.60.0.100 } }

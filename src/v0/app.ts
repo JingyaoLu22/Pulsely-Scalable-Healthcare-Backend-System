@@ -1,11 +1,16 @@
 /**
  * Pulsely v0 routes: `path → handler → state → ruling`, with no framework.
  *
- *   GET  /                        → {"service":"pulsely","version":0}
- *   GET  /patients/:id            → one synthetic patient
- *   GET  /patients/:id/vitals     → that patient's vitals
- *   POST /patients/:id/vitals     → record a vital (JSON body)
- *   POST /patients/:id/documents  → accept a scanned document (binary body; Ch 3)
+ *   GET  /                                → {"service":"pulsely","version":0}
+ *   GET  /healthz                         → liveness: is this PROCESS alive? (shallow, Ch 6)
+ *   GET  /readyz                          → readiness: should the LB send traffic here? (503 while draining)
+ *   GET  /reference/formulary             → public, cacheable reference data (Ch 6 cache drill)
+ *   GET  /patients/:id                    → one synthetic patient
+ *   GET  /patients/:id/chart              → the chart, for a lab-session clinician on the care team (Ch 6)
+ *   GET  /patients/:id/vitals             → that patient's vitals
+ *   POST /patients/:id/vitals             → record a vital (JSON body)
+ *   POST /patients/:id/documents          → accept a scanned document (binary body; Ch 3)
+ *   GET  /patients/:id/documents/:docId   → a synthetic scanned document, 128 KiB (Ch 6 HOL demo)
  *
  * Handlers are SYNCHRONOUS on purpose. Responses on one HTTP/1.1 connection must
  * go out in request order (the pipelining invariant). With synchronous handlers
@@ -17,15 +22,50 @@
  */
 import { createHash } from 'node:crypto';
 import { json, type HttpResponse, type ParsedRequest } from './http1.js';
+import { sessionFromCookie } from './lab-sessions.js';
 import type { Store } from './store.js';
 
-export type Handler = (req: ParsedRequest) => HttpResponse;
+/** What the server knows about a request beyond its bytes (Ch 6: behind a proxy). */
+export interface RequestContext {
+  clientIp: string;
+  protocol: 'http' | 'https';
+}
+
+export type Handler = (req: ParsedRequest, ctx: RequestContext) => HttpResponse;
+
+export interface AppLifecycle {
+  /** False once the process has started draining. /readyz then returns 503. */
+  isReady(): boolean;
+}
+
+export interface AppOptions {
+  /**
+   * DANGER, lab-only (Ch 6 Ex 4 "break it on purpose"): mark the chart as a
+   * PUBLIC cacheable response, so a shared cache that also ignores the cookie
+   * serves one clinician's chart to another. Never enable outside the drill.
+   */
+  unsafeChartCaching?: boolean;
+}
 
 const PATIENT = /^\/patients\/([A-Za-z0-9-]+)$/;
+const CHART = /^\/patients\/([A-Za-z0-9-]+)\/chart$/;
 const VITALS = /^\/patients\/([A-Za-z0-9-]+)\/vitals$/;
 const DOCUMENTS = /^\/patients\/([A-Za-z0-9-]+)\/documents$/;
+const DOCUMENT = /^\/patients\/([A-Za-z0-9-]+)\/documents\/(d-(\d{1,2}))$/;
 
-export function createApp(store: Store): Handler {
+const ALWAYS_READY: AppLifecycle = { isReady: () => true };
+
+// Synthetic reference data: real generic drug names (public knowledge, not
+// PHI) with made-up codes. In a real system it comes from a formulary feed.
+const FORMULARY = [
+  { code: 'FX-0001', generic: 'metformin', form: 'tablet', strengths: ['500 mg', '850 mg', '1000 mg'] },
+  { code: 'FX-0002', generic: 'lisinopril', form: 'tablet', strengths: ['5 mg', '10 mg', '20 mg'] },
+  { code: 'FX-0003', generic: 'atorvastatin', form: 'tablet', strengths: ['10 mg', '20 mg', '40 mg'] },
+  { code: 'FX-0004', generic: 'amoxicillin', form: 'capsule', strengths: ['250 mg', '500 mg'] },
+  { code: 'FX-0005', generic: 'potassium chloride', form: 'tablet (ER)', strengths: ['10 mEq', '20 mEq'] },
+];
+
+export function createApp(store: Store, lifecycle: AppLifecycle = ALWAYS_READY, options: AppOptions = {}): Handler {
   return (req) => {
     const { method, path } = req;
     let m: RegExpExecArray | null;
@@ -33,6 +73,36 @@ export function createApp(store: Store): Handler {
     if (path === '/') {
       if (method !== 'GET') return methodNotAllowed('GET');
       return json(200, { service: 'pulsely', version: 0 });
+    }
+
+    // Liveness must be SHALLOW: it checks this process only, never a dependency.
+    // If it hit a shared database, one DB blip would fail every instance at once
+    // and the orchestrator would restart the whole fleet (Ch 6 §5).
+    if (path === '/healthz') return json(200, { status: 'ok' }, { 'Cache-Control': 'no-store' });
+
+    // Readiness gates TRAFFIC (the load balancer's question), not restarts. It
+    // flips to 503 the moment we start draining, so the LB stops routing new
+    // requests here BEFORE we stop accepting connections.
+    if (path === '/readyz') {
+      return lifecycle.isReady()
+        ? json(200, { status: 'ready' }, { 'Cache-Control': 'no-store' })
+        : json(503, { status: 'draining' }, { 'Cache-Control': 'no-store' });
+    }
+
+    if (path === '/reference/formulary') {
+      if (method !== 'GET') return methodNotAllowed('GET');
+      // Public, identical for every user: SAFE to cache in shared caches.
+      // `generatedAt` makes a cache hit visible (same timestamp = served from cache).
+      return json(
+        200,
+        { items: FORMULARY, generatedAt: new Date().toISOString() },
+        { 'Cache-Control': 'public, max-age=60, s-maxage=300' },
+      );
+    }
+
+    if ((m = CHART.exec(path))) {
+      if (method !== 'GET') return methodNotAllowed('GET');
+      return chart(store, m[1]!, req, options);
     }
 
     if ((m = PATIENT.exec(path))) {
@@ -48,6 +118,18 @@ export function createApp(store: Store): Handler {
       if (method === 'GET') return json(200, { items: store.listVitals(patientId) });
       if (method === 'POST') return recordVital(store, patientId, req.body);
       return methodNotAllowed('GET, POST');
+    }
+
+    if ((m = DOCUMENT.exec(path))) {
+      if (method !== 'GET') return methodNotAllowed('GET');
+      if (!store.getPatient(m[1]!)) return json(404, { error: 'patient not found' });
+      const n = Number(m[3]);
+      if (n < 1 || n > DOCUMENT_COUNT) return json(404, { error: 'document not found' });
+      return {
+        status: 200,
+        headers: { 'Content-Type': 'application/octet-stream', 'Cache-Control': 'private, no-store' },
+        body: syntheticDocument(`${m[1]}/${m[2]}`),
+      };
     }
 
     if ((m = DOCUMENTS.exec(path))) {
@@ -68,6 +150,59 @@ export function createApp(store: Store): Handler {
 
     return json(404, { error: 'not found' });
   };
+}
+
+/**
+ * The chart: the same URL gives a DIFFERENT answer per viewer (401 / 403 /
+ * 200 with that clinician's view). Hence the cache-correctness invariant:
+ * `Cache-Control: private, no-store` keeps it out of every shared cache, and
+ * `Vary: Cookie` says the response depends on who asked.
+ */
+function chart(store: Store, patientId: string, req: ParsedRequest, options: AppOptions): HttpResponse {
+  const cacheHeaders: Record<string, string> = options.unsafeChartCaching
+    ? { 'Cache-Control': 'public, max-age=60' } // ← the bug the drill reproduces
+    : { 'Cache-Control': 'private, no-store', Vary: 'Cookie' };
+
+  const session = sessionFromCookie(req.headers['cookie']);
+  if (!session) return json(401, { error: 'sign in required' }, { 'Cache-Control': 'no-store' });
+  const patient = store.getPatient(patientId);
+  if (!patient) return json(404, { error: 'patient not found' }, { 'Cache-Control': 'no-store' });
+  if (!session.careTeam.includes(patientId)) {
+    // Not on the care team: this clinician must NOT see this chart.
+    return json(403, { error: 'not on this patient’s care team' }, { 'Cache-Control': 'no-store' });
+  }
+  return json(
+    200,
+    {
+      patient,
+      vitals: store.listVitals(patientId),
+      notes: [{ id: 'n-1', kind: 'progress', text: `Synthetic note for ${patient.name}. Not real clinical data.` }],
+      viewer: session.displayName,
+      generatedAt: new Date().toISOString(),
+    },
+    cacheHeaders,
+  );
+}
+
+// ── synthetic scanned documents (Ch 6 HOL demo) ───────────────────────────────
+export const DOCUMENT_COUNT = 24;
+export const DOCUMENT_BYTES = 128 * 1024;
+const documentCache = new Map<string, Buffer>();
+
+/** Deterministic pseudo-random bytes standing in for a scanned PDF (synthetic). */
+function syntheticDocument(key: string): Buffer {
+  const hit = documentCache.get(key);
+  if (hit) return hit;
+  const buf = Buffer.allocUnsafe(DOCUMENT_BYTES);
+  let x = createHash('sha256').update(key).digest().readUInt32BE(0) | 1;
+  for (let i = 0; i < buf.length; i += 4) {
+    x ^= x << 13;
+    x ^= x >>> 17;
+    x ^= x << 5;
+    buf.writeInt32BE(x | 0, i);
+  }
+  documentCache.set(key, buf);
+  return buf;
 }
 
 function recordVital(store: Store, patientId: string, body: Buffer): HttpResponse {

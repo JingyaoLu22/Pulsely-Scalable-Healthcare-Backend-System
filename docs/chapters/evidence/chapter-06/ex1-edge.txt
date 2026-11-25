@@ -1,0 +1,58 @@
+### A. plain HTTP → permanent redirect to HTTPS
+HTTP/1.1 301 Moved Permanently
+location: https://api.pulsely.local:8443/patients/p-1001
+
+### B. TLS terminates at the edge; ALPN negotiates h2 (verbose handshake, abridged)
+* ALPN: curl offers h2,http/1.1
+* SSL connection using TLSv1.3 / TLS_AES_256_GCM_SHA384 / x25519 / id-ecPublicKey
+* ALPN: server accepted h2
+*  subject: CN=api.pulsely.local
+*  subjectAltName: host "api.pulsely.local" matched cert's "api.pulsely.local"
+*  issuer: CN=Pulsely Dev Intermediate CA (lab only)
+< HTTP/2 200 
+< strict-transport-security: max-age=31536000; includeSubDomains
+< alt-svc: h3=":8443"; ma=86400
+
+### C. the same URL over each HTTP version (semantics identical, framing differs)
+  curl --http1.1 → negotiated HTTP/1.1, status 200
+  curl --http2 → negotiated HTTP/2, status 200
+  curl --http3-only → negotiated HTTP/3, status 200
+  edge access log (protocol per request):
+    HTTP/2 GET /patients/p-1001 -> 200
+    HTTP/1.1 GET /patients/p-1001 -> 200
+    HTTP/2 GET /patients/p-1001 -> 200
+    HTTP/3 GET /patients/p-1001 -> 200
+
+### D. L7 round-robin across two instances
+    upstream=10.60.0.12:3443
+    upstream=10.60.0.12:3443
+    upstream=10.60.0.12:3443
+    upstream=10.60.0.12:3443
+    upstream=10.60.0.12:3443
+    upstream=10.60.0.11:3443
+
+### E. X-Forwarded-* : trusted ONLY from the edge
+  (1) via the edge, with a SPOOFED X-Forwarded-For/Proto from the client:
+    v0 logged: GET /patients/p-1002?via=edge → 200 client=10.60.0.100 proto=https
+    edge forwarded: xff="6.6.6.6,10.60.0.100"
+  (2) DIRECT to app1 (bypassing the edge), same spoofed headers:
+    v0 logged: GET /patients/p-1003?via=direct → 200 client=10.60.0.100 proto=https
+
+### F. the internal hop is RE-ENCRYPTED: sniff app1's interface while fetching a chart
+    packets on edge→app1 hop: 41
+    plaintext hits for the patient MRN on that hop: 0
+    TLS versions negotiated on that hop (ServerHello supported_versions; 0x0304 = TLS 1.3):
+            2 0x0304
+    TLS record types (23 = application_data; TLS 1.3 disguises everything after the handshake as 23):
+            9 
+            4 20
+            4 22
+            4 23
+  for contrast, what the edge sends the APP is a chart (decrypted at the edge, then re-encrypted):
+    {"patient":{"id":"p-1001","mrn":"MRN-000001","name":"José Muñoz","birthDate":"1958-03-14"},"vitals":[],"notes"
+
+### G. the statelessness pitfall: v0 keeps vitals IN MEMORY, per instance
+    GET vitals → 3 item(s)
+    GET vitals → 0 item(s)
+    GET vitals → 0 item(s)
+    GET vitals → 0 item(s)

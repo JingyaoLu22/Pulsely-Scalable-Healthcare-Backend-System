@@ -18,8 +18,10 @@
  * break-it exercise stays reproducible.
  */
 import net from 'node:net';
+import tls from 'node:tls';
 import { HttpError, isHeadComplete, json, serializeResponse, tryParseRequest, type ParserLimits } from './http1.js';
 import type { Handler } from './app.js';
+import { resolveClient } from './forwarded.js';
 
 export interface ServerOptions extends ParserLimits {
   headersTimeoutMs: number;
@@ -37,6 +39,17 @@ export interface ServerOptions extends ParserLimits {
    * every response in process memory) for the before/after experiment.
    */
   respectBackpressure: boolean;
+  /**
+   * Ch 6: serve TLS on this listener. This is for the RE-ENCRYPTED internal
+   * hop (edge proxy → v0, ADR-006). The PUBLIC edge terminates TLS in the
+   * proxy, never in this process.
+   */
+  tls?: { key: Buffer; cert: Buffer };
+  /**
+   * Ch 6: IPs/CIDRs of proxies we operate. X-Forwarded-For/-Proto are honoured
+   * ONLY when the TCP peer is one of these ("trust proxy = the proxy only").
+   */
+  trustedProxies: readonly string[];
   log: (line: string) => void;
 }
 
@@ -48,6 +61,7 @@ export const DEFAULT_OPTIONS: ServerOptions = {
   keepAliveTimeoutMs: 5_000,
   lingerMs: 2_000,
   respectBackpressure: true,
+  trustedProxies: [],
   log: (line) => console.log(line),
 };
 
@@ -86,7 +100,7 @@ export function createServer(app: Handler, overrides: Partial<ServerOptions> = {
   };
 
   // The callback IS the accept-loop body: one call per accepted connection.
-  const server = net.createServer((socket) => {
+  const onConnection = (socket: net.Socket) => {
     const peer = `${socket.remoteAddress}:${socket.remotePort}`;
     const control = handleConnection(socket, app, options, peer, () => draining);
     connections.add(control);
@@ -96,7 +110,29 @@ export function createServer(app: Handler, overrides: Partial<ServerOptions> = {
       options.log(`[close]  ${peer} (open=${connections.size})`);
       checkDrained();
     });
-  });
+  };
+
+  // With TLS, the "connection" we hand to the framer is the DECRYPTED stream:
+  // a TLSSocket is a Duplex just like net.Socket, so nothing above changes.
+  // handshakeTimeout bounds a client that opens TCP and never finishes the TLS
+  // handshake (slowloris, one layer down; Node's default is 120 s).
+  const server: net.Server = options.tls
+    ? tls.createServer(
+        {
+          key: options.tls.key,
+          cert: options.tls.cert,
+          minVersion: 'TLSv1.2',
+          ALPNProtocols: ['http/1.1'], // v0 speaks HTTP/1.1 only
+          handshakeTimeout: options.headersTimeoutMs > 0 ? options.headersTimeoutMs : 120_000,
+        },
+        onConnection,
+      )
+    : net.createServer(onConnection);
+  if (options.tls) {
+    server.on('tlsClientError', (err: Error, socket: tls.TLSSocket) =>
+      options.log(`[tls-error] ${socket.remoteAddress}:${socket.remotePort} ${err.message}`),
+    );
+  }
 
   return {
     server,
@@ -124,6 +160,7 @@ function handleConnection(
   peer: string,
   isDraining: () => boolean,
 ): ConnectionControl {
+  const isTls = socket instanceof tls.TLSSocket;
   let buffer: Buffer = Buffer.alloc(0); // bytes received but not yet framed into a request
   let closing = false; // once true, no more requests are read from this socket
 
@@ -216,14 +253,18 @@ function handleConnection(
       clearRequestTimers(); // this request is done; the next one's clocks start fresh
 
       const { request } = frame;
+      // Who really asked, and over which scheme? Trust X-Forwarded-* only from our proxies.
+      const client = resolveClient(socket.remoteAddress, request.headers, isTls, options.trustedProxies);
       let response;
       try {
-        response = app(request);
+        response = app(request, { clientIp: client.clientIp, protocol: client.protocol });
       } catch (err) {
         options.log(`[error]  ${peer} handler threw: ${(err as Error).stack ?? err}`);
         response = json(500, { error: 'internal error' });
       }
-      options.log(`[req]    ${peer} ${request.method} ${request.target} → ${response.status}`);
+      options.log(
+        `[req]    ${peer} ${request.method} ${request.target} → ${response.status} client=${client.clientIp} proto=${client.protocol}`,
+      );
 
       // While draining, finish this request but tell the client we're hanging up.
       const keepAlive = request.keepAlive && !isDraining();

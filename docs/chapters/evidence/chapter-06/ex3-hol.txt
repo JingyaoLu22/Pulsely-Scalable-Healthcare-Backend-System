@@ -1,0 +1,9 @@
+### all 24 documents, 5 trials per protocol
+## A. 40 ms RTT, no loss
+  h1.1x6  HTTP/1.1 conns/trial=7  load time median    544 ms (min 538, max 616)  |  per-doc completion, mean over trials: first 43 / median 80 / last 267 ms
+  h2      HTTP/2   conns/trial=1  load time median    692 ms (min 450, max 1246)  |  per-doc completion, mean over trials: first 605 / median 671 / last 712 ms
+  h3      HTTP/3   conns/trial=1  load time median    455 ms (min 443, max 461)  |  per-doc completion, mean over trials: first 365 / median 401 / last 448 ms
+## B. 40 ms RTT + 2% packet loss in each direction
+  h1.1x6  HTTP/1.1 conns/trial=6  load time median   1288 ms (min 971, max 1556)  |  per-doc completion, mean over trials: first 69 / median 200 / last 869 ms
+  h2      HTTP/2   conns/trial=1  load time median   8969 ms (min 3585, max 11239)  |  per-doc completion, mean over trials: first 4425 / median 6492 / last 8351 ms
+  h3      HTTP/3   conns/trial=1  load time median    657 ms (min 496, max 731)  |  per-doc completion, mean over trials: first 435 / median 482 / last 607 ms

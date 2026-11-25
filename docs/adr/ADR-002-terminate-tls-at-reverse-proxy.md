@@ -1,6 +1,6 @@
 # ADR-002: Terminate TLS at a reverse proxy, not in the app process
 
-- **Status:** Accepted (Ch 2). Implemented in Ch 6, when Nginx goes in front of v0.
+- **Status:** Accepted (Ch 2). **Amended by [ADR-006](ADR-006-edge-tls-termination-with-re-encryption.md) (Ch 6):** the edge still terminates public TLS, but the internal hop is now re-encrypted (the reversal condition below was judged met for a PHI platform). Implemented in Ch 6 with Envoy (open-source Nginx lacks the active health checks the exercise needs).
 - **Date:** 2026-11-25
 - **Deciders:** Pulsely backend (book exercise, Ch 2 §5)
 

@@ -1,0 +1,35 @@
+## 1. correct cache + correct headers   (VCL=safe.vcl, app chart headers: private, no-store + Vary: Cookie)
+  formulary #1:                     200 MISS cache-control=[public, max-age=60, s-maxage=300] generatedAt=2026-11-25T20:31:56.259Z
+  formulary #2:                     200 HIT cache-control=[public, max-age=60, s-maxage=300] generatedAt=2026-11-25T20:31:56.259Z
+  Dr. Reyes   GET /patients/p-1001/chart: 200 MISS cache-control=[private, no-store] viewer=Dr. Ana Reyes (synthetic)
+  Dr. Okafor  GET /patients/p-1001/chart: 403 MISS cache-control=[no-store] {"error":"not on this patient’s care team"}
+  anonymous   GET /patients/p-1001/chart: 401 MISS cache-control=[no-store] {"error":"sign in required"}
+
+## 2. BROKEN cache config, correct headers (defense in depth)   (VCL=unsafe.vcl, app chart headers: private, no-store + Vary: Cookie)
+  formulary #1:                     200 MISS cache-control=[public, max-age=60, s-maxage=300] generatedAt=2026-11-25T20:32:09.111Z
+  formulary #2:                     200 HIT cache-control=[public, max-age=60, s-maxage=300] generatedAt=2026-11-25T20:32:09.111Z
+  Dr. Reyes   GET /patients/p-1001/chart: 200 MISS cache-control=[private, no-store] viewer=Dr. Ana Reyes (synthetic)
+  Dr. Okafor  GET /patients/p-1001/chart: 403 MISS cache-control=[no-store] {"error":"not on this patient’s care team"}
+  anonymous   GET /patients/p-1001/chart: 401 MISS cache-control=[no-store] {"error":"sign in required"}
+
+## 3. correct cache config, BROKEN headers   (VCL=safe.vcl, app chart headers: public, max-age=60)
+  formulary #1:                     200 MISS cache-control=[public, max-age=60, s-maxage=300] generatedAt=2026-11-25T20:32:21.896Z
+  formulary #2:                     200 HIT cache-control=[public, max-age=60, s-maxage=300] generatedAt=2026-11-25T20:32:21.896Z
+  Dr. Reyes   GET /patients/p-1001/chart: 200 MISS cache-control=[public, max-age=60] viewer=Dr. Ana Reyes (synthetic)
+  Dr. Okafor  GET /patients/p-1001/chart: 403 MISS cache-control=[no-store] {"error":"not on this patient’s care team"}
+  anonymous   GET /patients/p-1001/chart: 401 MISS cache-control=[no-store] {"error":"sign in required"}
+
+## 4. BOTH broken: drop 'private' AND key without the auth cookie   (VCL=unsafe.vcl, app chart headers: public, max-age=60)
+  formulary #1:                     200 MISS cache-control=[public, max-age=60, s-maxage=300] generatedAt=2026-11-25T20:32:34.663Z
+  formulary #2:                     200 HIT cache-control=[public, max-age=60, s-maxage=300] generatedAt=2026-11-25T20:32:34.663Z
+  Dr. Reyes   GET /patients/p-1001/chart: 200 MISS cache-control=[public, max-age=60] viewer=Dr. Ana Reyes (synthetic)
+  Dr. Okafor  GET /patients/p-1001/chart: 200 HIT cache-control=[public, max-age=60] LEAK! got José Muñoz's chart rendered for Dr. Ana Reyes (synthetic)
+  anonymous   GET /patients/p-1001/chart: 200 HIT cache-control=[public, max-age=60] LEAK! got José Muñoz's chart rendered for Dr. Ana Reyes (synthetic)
+
+## 5. close it again   (VCL=safe.vcl, app chart headers: private, no-store + Vary: Cookie)
+  formulary #1:                     200 MISS cache-control=[public, max-age=60, s-maxage=300] generatedAt=2026-11-25T20:32:47.422Z
+  formulary #2:                     200 HIT cache-control=[public, max-age=60, s-maxage=300] generatedAt=2026-11-25T20:32:47.422Z
+  Dr. Reyes   GET /patients/p-1001/chart: 200 MISS cache-control=[private, no-store] viewer=Dr. Ana Reyes (synthetic)
+  Dr. Okafor  GET /patients/p-1001/chart: 403 MISS cache-control=[no-store] {"error":"not on this patient’s care team"}
+  anonymous   GET /patients/p-1001/chart: 401 MISS cache-control=[no-store] {"error":"sign in required"}
+
