@@ -1,0 +1,53 @@
+                                    Table "pulsely.patients"
+    Column     |           Type           | Collation | Nullable |           Default            
+---------------+--------------------------+-----------+----------+------------------------------
+ id            | bigint                   |           | not null | generated always as identity
+ mrn           | text                     |           | not null | 
+ full_name     | text                     |           | not null | 
+ date_of_birth | date                     |           | not null | 
+ created_at    | timestamp with time zone |           | not null | now()
+Indexes:
+    "patients_pkey" PRIMARY KEY, btree (id)
+    "patients_mrn_key" UNIQUE CONSTRAINT, btree (mrn)
+Check constraints:
+    "patients_mrn_format_check" CHECK (mrn ~ '^MRN-[0-9]{6}$'::text)
+Referenced by:
+    TABLE "claims" CONSTRAINT "claims_patient_id_fkey" FOREIGN KEY (patient_id) REFERENCES patients(id) ON DELETE RESTRICT
+
+                                        Table "pulsely.claims"
+       Column        |           Type           | Collation | Nullable |           Default            
+---------------------+--------------------------+-----------+----------+------------------------------
+ id                  | bigint                   |           | not null | generated always as identity
+ patient_id          | bigint                   |           | not null | 
+ cpt_code            | text                     |           | not null | 
+ charge_amount_cents | integer                  |           | not null | 
+ status              | text                     |           | not null | 'draft'::text
+ created_at          | timestamp with time zone |           | not null | now()
+Indexes:
+    "claims_pkey" PRIMARY KEY, btree (id)
+    "claims_patient_id_idx" btree (patient_id)
+Check constraints:
+    "claims_charge_amount_cents_check" CHECK (charge_amount_cents >= 0)
+    "claims_status_check" CHECK (status = ANY (ARRAY['draft'::text, 'submitted'::text, 'paid'::text, 'denied'::text]))
+Foreign-key constraints:
+    "claims_cpt_code_fkey" FOREIGN KEY (cpt_code) REFERENCES cpt_codes(code) ON DELETE RESTRICT
+    "claims_patient_id_fkey" FOREIGN KEY (patient_id) REFERENCES patients(id) ON DELETE RESTRICT
+Referenced by:
+    TABLE "claim_diagnoses" CONSTRAINT "claim_diagnoses_claim_id_fkey" FOREIGN KEY (claim_id) REFERENCES claims(id) ON DELETE CASCADE
+
+            Table "pulsely.claim_diagnoses"
+   Column   |   Type   | Collation | Nullable | Default 
+------------+----------+-----------+----------+---------
+ claim_id   | bigint   |           | not null | 
+ icd10_code | text     |           | not null | 
+ position   | smallint |           | not null | 
+Indexes:
+    "claim_diagnoses_pkey" PRIMARY KEY, btree (claim_id, icd10_code)
+    "claim_diagnoses_claim_id_position_key" UNIQUE CONSTRAINT, btree (claim_id, "position")
+    "claim_diagnoses_icd10_code_idx" btree (icd10_code)
+Check constraints:
+    "claim_diagnoses_position_check" CHECK ("position" >= 1 AND "position" <= 12)
+Foreign-key constraints:
+    "claim_diagnoses_claim_id_fkey" FOREIGN KEY (claim_id) REFERENCES claims(id) ON DELETE CASCADE
+    "claim_diagnoses_icd10_code_fkey" FOREIGN KEY (icd10_code) REFERENCES icd10_codes(code) ON DELETE RESTRICT
+

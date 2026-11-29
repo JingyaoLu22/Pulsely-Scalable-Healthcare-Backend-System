@@ -102,10 +102,12 @@ distributed (V) → secured and operable (VI) → shipped (VII) → capstone (VI
 - **Book:** `patients`/`claims` DDL + constraint violations; GROUP BY/HAVING, anti-join two ways, CTE; 3VL drill; normalization to 3NF.
 - **New tech:** PostgreSQL (Appendix A lab), `pg`.
 - **Carried in (Ch 14):** decide whether the frozen node:http/Express transports are retired once storage moves; a Postgres `ClaimRepository` adapter behind the Ch 14 port when claims get a table.
+- **Decided:** schema as versioned DDL (`db/schema/pulsely/NNNN_*.sql`) + a transactional migration runner (`src/db/migrate.ts`); the book's §4 schema plus code systems and a diagnosis junction (the normalization landing); honest pg type parsers (DATE as text, BIGINT as string) + zod rows; labs and tests only: the API's storage move waits for Ch 16's model (the teaching schema ≠ the API's claim).
 
 ### Ch 16: Data Modeling as a Discipline
 - **Book:** conceptual ER diagram; access-pattern inventory; per-aggregate physical decisions + **ADR-016**; god-table expand/contract refactor; time-modeling drill.
 - **Carried in (Ch 14):** v0's chart/vitals/documents/formulary routes become contract resources (real vitals/documents schema); the encounter workflow (arrived, in-progress, addenda to signed notes); a fee schedule (server-owned charge amounts).
+- **Carried in (Ch 15):** reconcile the Ch 15 teaching schema with the API's domain (UUIDv7 vs BIGINT ids, claim statuses incl. `accepted`, units, encounter link, clearinghouse ref) in the physical model; then the Postgres `ClaimRepository` adapter behind the Ch 14 port; real identifier modeling for MRNs.
 
 ### Ch 17: Transactions, ACID, Isolation
 - **Book:** failing concurrent `bookSlot` test → fix three ways (atomic UPDATE, FOR UPDATE, optimistic version) with throughput/abort measurements; deadlock 40P01 + lock ordering; write skew under RR vs Serializable; ADR on isolation/concurrency.

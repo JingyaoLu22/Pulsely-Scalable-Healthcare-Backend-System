@@ -1,0 +1,22 @@
+Ch 15 Ex 4: claims_with_patient_and_dx(claim_id, cpt_code, charge, patient_name, patient_mrn, dx_csv)
+
+1NF, a repeating group in one cell ("which claims carry I10?" truth: 1,2,3,4)
+   dx_csv LIKE '%I10%'                  → 1,2,3   (misses 'i10;E11.9': case)
+   'I10' = ANY(string_to_array(dx_csv)) → 1,2     (misses 'E78.5, I10': a space; and the ';')
+   the typo 'I1O' (letter O) sits in claim 7: no constraint can reach inside a cell
+3NF, a transitive dependency (name depends on MRN, not on the claim)
+   correct Ada's name on claim 1 only → MRN-000101 now has names: Ada Brandt | Ada Brandt-Lindqvist   (UPDATE anomaly)
+deletion / insertion anomalies
+   void Dmitri's only claim → rows left for MRN-000104: 0   (the PATIENT is gone too)
+   register Elif before any claim → 23502: null value in column "claim_id" of relation "claims_with_patient_and_dx" violates not-null constraint
+
+decomposition → patients · claims · icd10_codes · claim_diagnoses (+ cpt_codes)
+   quality gate: MRNs with conflicting names: MRN-000101 (resolved: latest correction wins)
+   diagnosis tokens quarantined (not in icd10_codes): 7:I1O
+   and the FK refuses it outright: 23503 claim_diagnoses_icd10_code_fkey
+after
+   claims carrying I10 (a join on a code, not a substring)  → 1,2,3,4   = truth
+   rename Ada once → names seen across her claims: Ada Brandt-Lindqvist
+   void Dmitri's claim → patients with MRN-000104: 1 (kept)
+   register Elif with no claims → ok
+   lossless: re-joined diagnosis lists that differ from the cleaned original: 0

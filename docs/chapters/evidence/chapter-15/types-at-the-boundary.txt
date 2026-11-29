@@ -1,0 +1,9 @@
+Ch 15 §4: types at the database boundary · node v26.5.0 · pg default parsers vs src/db/pool.ts · TZ=Europe/Amsterdam
+
+COUNT(*)            pg default: string "2"; typed as number, n + 1 = "21"
+BIGINT 2^53+1       pg default: string 9007199254740993; Number() of it = 9007199254740992 (precision lost)
+DATE '1815-12-10'   pg default: Date, toISOString() = 1815-12-09T23:42:30.000Z → as a date: 1815-12-09 (a DOB off by one)
+DATE '1815-12-10'   src/db pool: "1815-12-10" (a calendar date has no time zone)
+COUNT(*) through the Count row schema: 2 (number, converted on purpose)
+PatientRow.parse    → {"id":"42","mrn":"MRN-004471","full_name":"Ada Lovelace (synthetic)","date_of_birth":"1815-12-10","created_at":"<timestamptz → Date>"}
+PatientRow refuses a numeric id + a Date-typed DOB (the default parsers' shape): true

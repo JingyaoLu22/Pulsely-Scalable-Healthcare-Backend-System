@@ -1,0 +1,8 @@
+Ch 15 §1: the split-chart race · 200 MRNs × 2 simultaneous registrations · pool of 20 connections
+
+  A. check-then-insert, NO UNIQUE, simultaneous       gap 0 ms → split charts: 200/200   {"inserted":400}
+  A. check-then-insert, NO UNIQUE, simultaneous       gap 2 ms → split charts: 200/200   {"inserted":400}
+  A. check-then-insert, NO UNIQUE, desks 0-10 ms apart  gap 0 ms → split charts: 144/200   {"inserted":344,"refused-by-check":56}
+  A. check-then-insert, NO UNIQUE, desks 0-10 ms apart  gap 2 ms → split charts: 165/200   {"inserted":365,"refused-by-check":35}
+  B. check-then-insert, UNIQUE (mrn), simultaneous      gap 2 ms → split charts:   0/200   {"refused-by-engine":200,"inserted":200}
+  C. INSERT only, constraint decides, simultaneous      gap 0 ms → split charts:   0/200   {"inserted":200,"duplicate-mrn":200}

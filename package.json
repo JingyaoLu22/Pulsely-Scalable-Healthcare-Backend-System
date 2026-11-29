@@ -17,7 +17,9 @@
     "gen:proto": "tsx labs/tools/gen-proto.ts",
     "start:orders": "tsx src/orders/main.ts",
     "start:express": "tsx src/express/main.ts",
-    "start:nest": "tsx src/nest/main.ts"
+    "start:nest": "tsx src/nest/main.ts",
+    "db:migrate": "tsx labs/tools/db.ts migrate",
+    "db:seed": "tsx labs/tools/db.ts seed"
   },
   "license": "UNLICENSED",
   "type": "module",

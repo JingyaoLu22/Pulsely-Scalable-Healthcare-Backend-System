@@ -1,0 +1,47 @@
+/**
+ * A pg pool with HONEST type parsers (Ch 15 §4 "where TypeScript stops protecting you").
+ * pg's defaults, measured (docs/chapters/evidence/chapter-15/types-at-the-boundary.txt):
+ *   BIGINT / COUNT(*) → a JS string ("2"): typed as `number` it concatenates ("2" + 1 = "21")
+ *   DATE              → a JS Date at LOCAL midnight: a 1815-12-10 birth date serialises as
+ *                       1815-12-09T23:42:30Z in Europe/Amsterdam (a DOB off by one day)
+ * Here DATE stays its ISO text ('YYYY-MM-DD', a calendar date has no time zone) and
+ * BIGINT stays a string; row schemas (zod) turn counts into numbers deliberately.
+ */
+import pg from 'pg';
+
+const DATE_OID = 1082;
+
+export const pulselyTypes: pg.CustomTypesConfig = {
+  getTypeParser: ((oid: number, format?: string) => (oid === DATE_OID ? (value: string) => value : pg.types.getTypeParser(oid, format === 'binary' ? 'binary' : 'text'))) as pg.CustomTypesConfig['getTypeParser'], // boundary-ok: pg's overloaded getTypeParser signature
+};
+
+const SCHEMA_NAME = /^[a-z_][a-z0-9_]{0,62}$/;
+
+/**
+ * `searchPath` pins every connection of the pool to one schema (a lab's or a test's).
+ * It is an identifier, sent as a connection option: allow-listed, never interpolated raw.
+ */
+export function createPool(connectionString: string, max = 10, o: { searchPath?: string } = {}): pg.Pool {
+  if (o.searchPath !== undefined && !SCHEMA_NAME.test(o.searchPath)) throw new Error(`refusing search_path ${JSON.stringify(o.searchPath)}`);
+  return new pg.Pool({
+    connectionString,
+    max,
+    connectionTimeoutMillis: 5_000,
+    types: pulselyTypes,
+    ...(o.searchPath ? { options: `-c search_path=${o.searchPath}` } : {}),
+  });
+}
+
+/** Anything that can run a query: a pool, or a client inside a transaction. */
+export type Queryable = Pick<pg.Pool, 'query'> | Pick<pg.PoolClient, 'query'>;
+
+/** pg's error carries the SQLSTATE and the constraint name: that is how a violation is told apart from a crash. */
+export function pgErrorOf(e: unknown): { code: string; constraint?: string; detail?: string } | undefined {
+  if (!(e instanceof Error) || !('code' in e) || typeof e.code !== 'string') return undefined;
+  const constraint = 'constraint' in e && typeof e.constraint === 'string' ? e.constraint : undefined;
+  const detail = 'detail' in e && typeof e.detail === 'string' ? e.detail : undefined;
+  return { code: e.code, ...(constraint ? { constraint } : {}), ...(detail ? { detail } : {}) };
+}
+
+/** SQLSTATEs Pulsely relies on (Postgres appendix A). */
+export const SQLSTATE = { uniqueViolation: '23505', foreignKeyViolation: '23503', checkViolation: '23514', notNullViolation: '23502' } as const;

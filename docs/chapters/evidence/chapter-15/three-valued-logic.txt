@@ -1,0 +1,32 @@
+Ch 15 Ex 3: three-valued logic
+
+Pulsely's claims (cpt_code NOT NULL), INSERT … cpt_code = NULL → 23502: null value in column "cpt_code" of relation "claims" violates not-null constraint
+
+scratch table drill_claims: (1,'99213') (2,'83036') (3,NULL); catalog: 99213, 83036, 80053
+
+  SELECT id FROM drill_claims WHERE cpt_code = NULL ORDER BY id
+    predicted [] because NULL = NULL is UNKNOWN, never TRUE; WHERE keeps only TRUE rows: zero rows, always
+    actual    []  ✓ prediction held
+  SELECT id FROM drill_claims WHERE cpt_code IS NULL ORDER BY id
+    predicted ["3"] because IS NULL is the presence test: it is TRUE for the seeded NULL row
+    actual    ["3"]  ✓ prediction held
+  SELECT code FROM drill_catalog WHERE code NOT IN (SELECT cpt_code FROM drill_claims) ORDER BY code
+    predicted [] because '80053' is billed by nobody, but NOT IN against a set holding a NULL is UNKNOWN for every outer row (is x ≠ unknown?): the anti-join comes back EMPTY
+    actual    []  ✓ prediction held
+  SELECT code FROM drill_catalog k WHERE NOT EXISTS (SELECT 1 FROM drill_claims c WHERE c.cpt_code = k.code) ORDER BY code
+    predicted ["80053"] because NOT EXISTS asks "is there a matching row?" (TRUE/FALSE only): the NULL row matches nothing and spoils nothing
+    actual    ["80053"]  ✓ prediction held
+  SELECT id FROM drill_claims WHERE cpt_code != '99213' ORDER BY id
+    predicted ["2"] because row 3 is silently DROPPED: NULL != '99213' is UNKNOWN, not TRUE
+    actual    ["2"]  ✓ prediction held
+  SELECT id FROM drill_claims WHERE cpt_code IS DISTINCT FROM '99213' ORDER BY id
+    predicted ["2","3"] because IS DISTINCT FROM is the NULL-safe inequality: NULL is distinct from 99213
+    actual    ["2","3"]  ✓ prediction held
+  SELECT COUNT(*)::text AS n FROM drill_claims
+    predicted ["3"] because COUNT(*) counts rows
+    actual    ["3"]  ✓ prediction held
+  SELECT COUNT(cpt_code)::text AS n FROM drill_claims
+    predicted ["2"] because COUNT(col) counts non-NULL values: off by exactly the NULL count
+    actual    ["2"]  ✓ prediction held
+
+8/8 predictions held

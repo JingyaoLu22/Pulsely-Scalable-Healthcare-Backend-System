@@ -1,0 +1,28 @@
+Ch 15 Ex 2 · synthetic data: 40 patients, 139 claims, 219 diagnosis lines
+
+(a) submitted claims per patient (GROUP BY patient_id HAVING COUNT(*) > 0): 27 patients; top 5:
+      patient 34  4
+      patient  2  3
+      patient  6  3
+      patient  9  3
+      patient 13  3
+
+(b) patients with ZERO claims:
+      NOT EXISTS        → MRN-000010, MRN-000029, MRN-000035, MRN-000037
+      LEFT JOIN … NULL  → MRN-000010, MRN-000029, MRN-000035, MRN-000037
+      identical: true
+
+(c) top procedure codes by submitted-claim count (WITH submitted AS (…)):
+      36415   13  Routine venipuncture
+      93000   11  Electrocardiogram with interpretation
+      80053   10  Comprehensive metabolic panel
+      83036    9  Hemoglobin A1c
+      99214    9  Office visit, established patient, moderate complexity
+
+billed charges (submitted + paid), the §6 fan-out:
+      SUM after JOIN claim_diagnoses (WRONG)  $12695.00
+      SUM over claims (RIGHT)                 $8219.00
+      SUM with EXISTS (semi-join, RIGHT)      $8219.00
+      inflation: ×1.54 (each claim counted once per diagnosis line)
+
+per-patient billed (aggregated BEFORE the join), top 3: MRN-000017 $533.00 over 4 · MRN-000004 $483.00 over 5 · MRN-000034 $476.00 over 5
