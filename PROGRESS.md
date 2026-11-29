@@ -5,9 +5,9 @@
 
 ## Current state
 
-- **Current chapter:** Ch 13 (next)
-- **Last verified checkpoint:** `chapter-12`
-- **Pulsely stage:** **v1 with three more boundaries** (Ch 12: `POST /graphql` for the rounding worklist (request-scoped DataLoaders, depth/complexity limits, persisted-query allowlist, complexity-priced rate limits); a separate **orders service over gRPC** (`npm run start:orders`, `proto/pulsely/orders/v1/orders.proto`, codegen + drift test + wire-compat guard) with the edge deadline propagated; a signed, replay-safe **claim-status webhook** (`POST /v1/webhooks/claims`) with monotonic claim status and an idempotent remittance ledger; ADR-012a/b) on top of v1, versioned and evolving (Ch 11: contract under `/v1`, the Ch 10 paths a deprecated alias with `Deprecation`/`Sunset`/`Link`; keyset pagination on every collection over allow-listed total orders with HMAC-signed, scoped cursors; declared strict query schemas parsed before every handler; per-principal token buckets (anon/user/partner tiers, read/write budgets, cost 1/2/5, `RateLimit-*` everywhere, 429 + Retry-After, fail-open reads / fail-closed claims); `GET /v1/orders` (+ an integration-partner principal) and `GET /v1/search/patients`; `note` → `noteContent` in its expand phase with a usage metric and a CI contract guard; ADR-011) on top of a published contract (Ch 10: `api/openapi.yaml`, OpenAPI 3.1, Spectral-clean, conformance-tested against the running server; patients / encounters (ETag, 304, If-Match 412/428) / appointment slots + booking (409) / claims (`Idempotency-Key`, replay-safe); keyset pagination; ONE problem+json chokepoint (RFC 9457 registry, `X-Request-Id` = `instance`); 405 + Allow, HEAD, 406; /metrics by route template × status family; ADR-010) on top of a typed perimeter (Ch 9: zod parse gate on every edge: bodies, query params, env at boot (exit 78), FHIR payloads; `POST /encounters` + `POST /claims` with request/response DTOs and branded domain types; vitals gated; 0 unaudited `as`/`any`/`!` in src, enforced by a ratchet test) and hardened (`src/v1/`, node:http: streaming audited `/exports/encounters` from a pg cursor with row/time/concurrency caps; AsyncLocalStorage request context; bounded LRU chart cache; piscina CPU pool with zero-copy FHIR bundle hand-off; graceful-shutdown state machine per ADR-008; /panel, /patient/:id, /metrics; delegates all v0 routes to v0's createApp). v0 complete: raw `node:net` server, hand-parsed HTTP/1.1, in-memory store, three-meter stats, readiness-flip drain, TCP backpressure, TLS on the internal hop; behind an Envoy edge (TLS 1.3, h2/h3, L7 round-robin, active readiness checks, re-encryption)
+- **Current chapter:** Ch 14 (next)
+- **Last verified checkpoint:** `chapter-13`
+- **Pulsely stage:** **v1 on Express** (Ch 13: the same v1 handlers, contract, problem registry, limiter and ADR-008 lifecycle behind an ordered Express 5 pipeline, `npm run start:express`: request-id → helmet → cors → rate-limit → access log → raw capped body → routes (authenticate → negotiate → validate → handle) → 404 → one 4-arg mapper; the order is data and regression-tested (8 invariants, 8 misorderings caught); auth before validation in both transports; one shared process bootstrap with optional TLS; the Ch 6 edge now serves the Express service as `pulsely-api.internal`; ADR-013) on top of v1 with three more boundaries (Ch 12: `POST /graphql` for the rounding worklist (request-scoped DataLoaders, depth/complexity limits, persisted-query allowlist, complexity-priced rate limits); a separate **orders service over gRPC** (`npm run start:orders`, `proto/pulsely/orders/v1/orders.proto`, codegen + drift test + wire-compat guard) with the edge deadline propagated; a signed, replay-safe **claim-status webhook** (`POST /v1/webhooks/claims`) with monotonic claim status and an idempotent remittance ledger; ADR-012a/b) on top of v1, versioned and evolving (Ch 11: contract under `/v1`, the Ch 10 paths a deprecated alias with `Deprecation`/`Sunset`/`Link`; keyset pagination on every collection over allow-listed total orders with HMAC-signed, scoped cursors; declared strict query schemas parsed before every handler; per-principal token buckets (anon/user/partner tiers, read/write budgets, cost 1/2/5, `RateLimit-*` everywhere, 429 + Retry-After, fail-open reads / fail-closed claims); `GET /v1/orders` (+ an integration-partner principal) and `GET /v1/search/patients`; `note` → `noteContent` in its expand phase with a usage metric and a CI contract guard; ADR-011) on top of a published contract (Ch 10: `api/openapi.yaml`, OpenAPI 3.1, Spectral-clean, conformance-tested against the running server; patients / encounters (ETag, 304, If-Match 412/428) / appointment slots + booking (409) / claims (`Idempotency-Key`, replay-safe); keyset pagination; ONE problem+json chokepoint (RFC 9457 registry, `X-Request-Id` = `instance`); 405 + Allow, HEAD, 406; /metrics by route template × status family; ADR-010) on top of a typed perimeter (Ch 9: zod parse gate on every edge: bodies, query params, env at boot (exit 78), FHIR payloads; `POST /encounters` + `POST /claims` with request/response DTOs and branded domain types; vitals gated; 0 unaudited `as`/`any`/`!` in src, enforced by a ratchet test) and hardened (`src/v1/`, node:http: streaming audited `/exports/encounters` from a pg cursor with row/time/concurrency caps; AsyncLocalStorage request context; bounded LRU chart cache; piscina CPU pool with zero-copy FHIR bundle hand-off; graceful-shutdown state machine per ADR-008; /panel, /patient/:id, /metrics; delegates all v0 routes to v0's createApp). v0 complete: raw `node:net` server, hand-parsed HTTP/1.1, in-memory store, three-meter stats, readiness-flip drain, TCP backpressure, TLS on the internal hop; behind an Envoy edge (TLS 1.3, h2/h3, L7 round-robin, active readiness checks, re-encryption)
 - **Lab services required right now:** Docker (Linux lab containers for OS-level experiments: `labs/ch03/Dockerfile`, `labs/ch04/Dockerfile` with JDK 25 + Node 26); **lab Postgres** (`infrastructure/lab/compose.yaml`, `127.0.0.1:5433`, seeded by `db/lab/ch08_*.sql` and `db/lab/ch11_timeline.sql` (1M-row timeline for the pagination benchmark); the host's 5432 is the user's Postgres.app, leave it alone)
 
 ## Chapter status
@@ -27,7 +27,7 @@
 | 10 | APIs as Contracts: REST | ✅ done | `chapter-10` | 167/167 vitest (3×); contract test: routes == spec (14 ops), 76/76 (op, status) pairs observed + schema-valid; Spectral clean, all 5 custom rules proven to fire; rename drill fails the build; lost-response drill 60 → 10 claims/submissions; 50 concurrent same-key → 1 claim | ADR-010; Spectral/ajv/yaml dev-only; garbage-cookie 500 → 401 found + fixed |
 | 11 | Versioning, Pagination, Validation, Rate Limiting | ✅ done | `chapter-11` | 206/206 vitest (3×); contract 17 ops / 106 statuses all observed; Postgres 300k timeline: OFFSET 0.023 → 29.6 ms, buffers 4 → 17,391 by page 15,000, KEYSET flat 0.007–0.015 ms / 4–7 buffers; offset dup on insert + skip on delete, created_at-only keyset skips ties; fixed window 2.00× at the seam; 2 instances leak 1.99×; contract guard fails on early removal of `note` (80 reads) | ADR-011; `/v1` + deprecated alias; partner tier; Ch 9/10 suites pass unchanged on the alias |
 | 12 | GraphQL, gRPC, Webhooks | ✅ done | `chapter-12` | 240/240 vitest (3×); N+1 21 DB + 20 RPC → 2 + 1 (same data), singleton-loader leak reproduced; depth/alias/persisted/introspection refusals; two-process deadline: 300 ms budget vs 1,500 ms leaf → 325 ms partial data, server cancelled (no deadline: 1,530 ms); renumber shows HbA1c 8.8 % H as 5.6 % N, no error; shared channel 126 µs/2 sockets vs own-connection-per-call 400 µs/50; webhook drill 45 events / 68 deliveries / 68 replays / tamper+forge 401 → 20/20 claims, 13/13 postings exactly once | ADR-012a/b; graphql, dataloader, @grpc/grpc-js, @grpc/proto-loader; proto-loader doesn't enforce `reserved` → guard |
-| 13 | Express From First Principles | pending | | | |
+| 13 | Express From First Principles | ✅ done | `chapter-13` | 303/303 vitest (3×); OpenAPI conformance on both transports; async gotcha: tinyexpress + Express 4 naked HUNG, wrapper + Express 5 → 502, no listener → process exit 1; 8/8 misorderings caught (schema leak, HTML stack trace, unlimited 401s, uncorrelatable 413, no CSP, unlogged requests, 404 everything, preflight 405); edge: rolling restart 413,131 req / 0 non-200 / 0 dropped, both exit 0; cursor app1 → app2 OK; buckets 16 (2 instances) vs 10 (1); Express costs ~17% rps (14.5k vs 17.5k), ≈12 µs/req | ADR-013; Express 5, helmet, cors, supertest; 4 bugs found (problem writer stripped security/CORS/Connection headers; body-parser mapper swallowed our 4xx; XFO vs CSP; double HSTS) |
 | 14 | NestJS & DI | pending | | | |
 | 15 | Relational Foundations | pending | | | |
 | 16 | Data Modeling | pending | | | |
@@ -69,6 +69,7 @@ npm run typecheck
 npm run start:v0         # Pulsely v0 on 0.0.0.0:3000 (env: PORT, HOST, PULSELY_*_TIMEOUT_MS, PULSELY_MAX_BODY_BYTES, PULSELY_QUIET=1,
                          #   PULSELY_GRACEFUL=0, PULSELY_DRAIN_TIMEOUT_MS, PULSELY_STATS_INTERVAL_MS; kill -USR2 <pid> for stats)
 npm run start:v1         # Pulsely v1 on 0.0.0.0:3100 (node:http; env list at the top of src/v1/main.ts)
+npm run start:express    # the same service behind the Express pipeline (Ch 13; same env + PULSELY_TLS_CERT_FILE/_KEY_FILE, PULSELY_CORS_ORIGINS)
 npm run lint:api         # Spectral on api/openapi.yaml (the contract, Ch 10); fails on any warning
 npx tsx labs/tools/contract-guard.ts               # Ch 11: deprecated fields vs api/field-usage.json (also run by the tests)
 npx tsx labs/ch10/lost-response.ts                 # the §1 double-claim incident: naive vs Idempotency-Key
@@ -83,14 +84,16 @@ curl -s localhost:3000/patients/p-1001
 curl -si localhost:3100/v1/encounters -H 'Cookie: pulsely_session=sess-reyes'  # the contract is under /v1 (Ch 11); /encounters is a deprecated alias
 ```
 
-The edge (Ch 6):
+The edge (Ch 6; upstream = the Express service since Ch 13):
 
 ```bash
-sh infrastructure/edge/certs/make-certs.sh      # once: local CA + certs (gitignored)
+sh infrastructure/edge/certs/make-certs.sh      # once (re-run after Ch 13: SAN pulsely-api.internal); gitignored
 npm run build
+export PULSELY_CURSOR_SECRET=$(openssl rand -hex 32)            # shared by app1/app2; never committed
 docker compose -f infrastructure/edge/compose.yaml up -d        # add --profile lab for the lab client
-curl --cacert infrastructure/edge/certs/out/ca.pem --resolve api.pulsely.local:8443:127.0.0.1 https://api.pulsely.local:8443/patients/p-1001
-docker compose -f infrastructure/edge/compose.yaml down
+curl --cacert infrastructure/edge/certs/out/ca.pem --resolve api.pulsely.local:8443:127.0.0.1 https://api.pulsely.local:8443/v1/appointment-slots
+bash labs/ch13/edge-drill.sh                                    # Ch 13 verification incl. rolling restart under load
+docker compose -f infrastructure/edge/compose.yaml --profile lab down
 ```
 
 The lab Postgres (Ch 8, Appendix A credentials, local only):
@@ -108,15 +111,15 @@ Chapter labs live in `labs/chNN/` (see each chapter doc for commands).
 Deliberate v0 limitations, each with the chapter that resolves it:
 - ~~No TLS~~ edge + re-encrypted hop in Ch 6 (ADR-006). ~~Graceful drain previews~~ full policy + ADR-008 in Ch 8 (v1); its platform wiring (`preStop`, probes, `terminationGracePeriodSeconds ≥ 45 s`) → Ch 36. No mTLS on the internal hop → Ch 32.
 - The edge is a single Envoy (SPOF) → redundant edge / managed LB in Ch 29/37. Lab certs are a local CA, no ACME → Ch 37/38.
-- `/patients/:id/chart` uses a lab session STUB (not auth) → Ch 13/14/32.
+- `/patients/:id/chart` uses a lab session STUB (not auth) → Ch 14/32. Ch 13 placed authentication correctly (a declared per-route link before validation) but it still reads the lab cookie.
 - In-memory state diverges across instances (demonstrated in Ch 6 through the edge) → fixed in Part IV.
-- No authN/authZ/audit/tenancy → Ch 13/14, 32, 34. Vital field types unchecked → Ch 9.
+- No real authN/authZ/audit/tenancy → Ch 14 (guards), 32, 34. Credentialed CORS + cookie sessions: CSRF defences not designed yet → Ch 31/32. Vital field types unchecked → Ch 9.
 - ~~Ad-hoc `{error}` bodies~~ problem+json everywhere in Ch 10 (ADR-010). `Transfer-Encoding: chunked` → 501 until Ch 7 (`node:http`).
 - ~~Output backpressure ignored~~ fixed in Ch 5. No max-connections cap (fd limit is the cap; fd watchdog warns at 80%) → Ch 4/29.
 - v1's env is parsed at boot: unknown `PULSELY_*` names are fatal (exit 78). v0 keeps its own lenient env helpers (Part I artifact).
 - v0 bodies are buffered with `Buffer.concat` per chunk (O(n²)); kept as the Part I artifact. v1 collects chunks once and streams exports (Ch 8).
 - ~~v1's offload pools are minimal~~ piscina (bounded queue) in Ch 8; task timeouts / load shedding → Ch 30/33.
-- The Ch 6 edge still routes to v0, not v1: v1 has no TLS listener (ADR-006 requires re-encryption) → switch the edge to the Express service in Ch 13.
+- ~~The Ch 6 edge still routes to v0~~ switched to the Express service in Ch 13 (TLS listener, `pulsely-api.internal`, ADR-013). The Ch 6 lab scripts assume v0 behind the edge: reproduce them at tag `chapter-06`. The edge's 1 MiB buffer filter makes the FHIR route's 64 MiB cap unreachable through it; Envoy exposes `x-envoy-upstream-service-time` → Ch 29/31.
 - Export audit is best-effort (logged, not retried) → outbox, Ch 34. Exports > 1M rows / 25 s are refused/truncated → async jobs, Ch 26. Export concurrency cap is per process → Ch 21.
 - **Rate limiting is per instance** (in-process buckets: measured 1.99× behind 2 instances) → shared atomic Redis/Lua store, Ch 21; login limits when /login exists (Ch 21/32); edge per-IP flood limits → Ch 29/33.
 - Cursor secret has no rotation grace; cursors don't expire → Ch 31. The in-memory stores page in O(n log n); keyset's flat cost is shown in the lab Postgres only → Part IV.
@@ -127,7 +130,8 @@ Deliberate v0 limitations, each with the chapter that resolves it:
 - ~~Ad hoc errors, 404 for wrong methods~~ fixed in Ch 10 (problem+json chokepoint, 405 + Allow).
 - Encounters/claims/slots are in memory per process (Part IV); claims not yet limited to signed encounters (no status transitions) → Ch 16+.
 - ~~Unsigned cursors, no offset-vs-keyset measurement, no versioning policy~~ done in Ch 11 (ADR-011).
-- v0's own routes (vitals, chart, documents, formulary) are outside `api/openapi.yaml`, and `Accept` is only negotiated on contract routes → Ch 13 (Express service).
+- v0's own routes (vitals, chart, documents, formulary) are outside `api/openapi.yaml` and still delegated to v0's handler (Express in front since Ch 13), and `Accept` is only negotiated on contract routes → Ch 14 Patients module (deferred from Ch 13: transport ≠ resource design).
+- Two transports (node:http dispatcher, Express pipeline) share handlers and the conformance test; cross-cutting links exist twice → Ch 14 decides. The access-log link is one line per request, including `/readyz` probes → Ch 34.
 - `WWW-Authenticate: Cookie …` is a lab stand-in (not a registered scheme) → `Bearer`, Ch 32. Per-tenant idempotency-key quotas need tenancy → Ch 32.
 - Route metrics are a JSON counter map on /metrics, not Prometheus series → Ch 34.
 - The boundary audit is lexical: library `any` (pg rows, `piscina.run<T>`, `JSON.parse` before assignment) is invisible; typescript-eslint doesn't support TS 7 yet → revisit when it does (Ch 35 testing/quality).
@@ -145,6 +149,7 @@ Deliberate v0 limitations, each with the chapter that resolves it:
 | [ADR-011](docs/adr/ADR-011-keyset-pagination-and-rate-limit-policy.md) | Keyset pagination, rate-limit policy, versioning & evolution | 11 | Accepted (implemented; distributed limiter Ch 21) |
 | [ADR-012a](docs/adr/ADR-012a-interface-protocol-per-boundary.md) | Interface protocol per boundary | 12 | Accepted (implemented) |
 | [ADR-012b](docs/adr/ADR-012b-inbound-webhook-signature-scheme.md) | Inbound webhook signature scheme | 12 | Accepted (implemented; durable inbox Ch 26) |
+| [ADR-013](docs/adr/ADR-013-express-pipeline-and-middleware-order.md) | The Express service and its middleware order | 13 | Accepted (implemented; order regression-tested; amends ADR-006/010) |
 
 ## Session log
 
@@ -185,3 +190,13 @@ Deliberate v0 limitations, each with the chapter that resolves it:
   graphql 17 stores SDL defaults as literals; a CJS/ESM double copy of graphql breaks
   `instanceof` type guards. Three of my own test counts were wrong and corrected
   against the receiver's actual behaviour.
+- **2026-11-29 (Ch 13):** tinyexpress + a ported route; the async gotcha
+  reproduced (Express 4 hangs with a listener and crashes without one); the
+  Express 5 service over the shared v1 handlers with the canonical order as data,
+  regression-tested by 8 invariants × 8 misorderings; the process wiring extracted
+  into `src/v1/bootstrap.ts` with optional TLS; the edge switched to the Express
+  service and drilled (0 errors over a rolling restart). Findings: our own
+  problem writer stripped helmet/CORS/`Connection` headers from every error; a
+  body-parser classifier matched our `ProblemError`s; Ch 11 validated before
+  authenticating (schema leak), fixed in both transports. v0 routes' contract
+  entry deferred again to Ch 14.

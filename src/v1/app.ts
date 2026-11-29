@@ -163,7 +163,33 @@ const leakyChartCache = new Map<string, unknown>();
 /** "Keep a copy of each response for debugging": Buffers live OUTSIDE the V8 heap. */
 const leakyResponseCopies: Buffer[] = [];
 
+/**
+ * What a second transport needs to serve the same Pulsely (Ch 13: the Express
+ * service mounts these as its own middleware links instead of this file's dispatcher).
+ */
+export interface V1Services {
+  deps: ResourceDeps;
+  contract: Router;
+  ops: Router;
+  graphql: (req: IncomingMessage, res: ServerResponse) => Promise<void>;
+  /** The Ch 11 token bucket as a pipeline link (throws 429 / 503). */
+  rateLimit: (req: IncomingMessage, res: ServerResponse, route: RouteMeta) => void;
+  /** Response counters by route template × status family (served on /metrics). */
+  count: (label: string, status: number) => void;
+  apiVersions: { v1: number; unversioned: number };
+  /** ADR-011 c: the deprecated unversioned alias's headers. */
+  markDeprecated: (res: ServerResponse, pathname: string) => void;
+  /** The v0 domain routes (health, readiness, vitals, chart, documents, formulary), adapted. */
+  delegateToV0: (req: IncomingMessage, res: ServerResponse, url: URL, requestId: string) => Promise<void>;
+  /** The problem+json chokepoint (Ch 10). */
+  fail: (res: ServerResponse, err: unknown, requestId: string, route: string) => void;
+}
+
 export function createV1Handler(o: V1Options): (req: IncomingMessage, res: ServerResponse) => void {
+  return createV1(o).handler;
+}
+
+export function createV1(o: V1Options): { handler: (req: IncomingMessage, res: ServerResponse) => void; services: V1Services } {
   const v0 = createV0App(o.store, o.lifecycle, o.appOptions);
   const chartCache = new LruCache<string, Buffer>(o.chartCacheEntries); // the bounded fix
   const exportMaxConcurrent = o.exportMaxConcurrent ?? 4;
@@ -213,7 +239,7 @@ export function createV1Handler(o: V1Options): (req: IncomingMessage, res: Serve
     o.graphql ?? { mode: 'production', loaders: 'request' },
   );
 
-  return (req, res) => {
+  const handler = (req: IncomingMessage, res: ServerResponse): void => {
     const url = new URL(req.url ?? '/', 'http://pulsely.invalid');
     const route = `${req.method} ${url.pathname}`;
     const inbound = String(req.headers['x-request-id'] ?? '');
@@ -234,6 +260,26 @@ export function createV1Handler(o: V1Options): (req: IncomingMessage, res: Serve
     );
     o.lifecycle.track?.(work); // the drain waits for the handler (audit included), not just the response
   };
+
+  return {
+    handler,
+    services: { deps, contract, ops, graphql, rateLimit, count, apiVersions, markDeprecated, delegateToV0, fail },
+  };
+
+  /** ADR-011 c: same contract, but on its way out. Tell the caller, machine-readably. */
+  function markDeprecated(res: ServerResponse, pathname: string): void {
+    res.setHeader('Deprecation', DEPRECATED_SINCE);
+    res.setHeader('Sunset', SUNSET);
+    res.setHeader('Link', `</v1${pathname}>; rel="successor-version", <${VERSIONING_DOCS}>; rel="deprecation"`);
+  }
+
+  /** v0's domain handlers, adapted to node:http (the Part I code, kept). */
+  async function delegateToV0(req: IncomingMessage, res: ServerResponse, url: URL, requestId: string): Promise<void> {
+    const body = await readBody(req, o.maxBodyBytes); // 413 → the chokepoint
+    const parsed = toParsedRequest(req, url, body);
+    const client = resolveClient(req.socket.remoteAddress, parsed.headers, 'encrypted' in req.socket, o.trustedProxies);
+    sendV0(res, v0(parsed, { clientIp: client.clientIp, protocol: client.protocol, requestId }));
+  }
 
   /**
    * THE error chokepoint (Ch 10 §4, Ex 4). Every error any v1 route raises ends
@@ -263,15 +309,11 @@ export function createV1Handler(o: V1Options): (req: IncomingMessage, res: Serve
       // Label BEFORE matching: a 405 or 406 on a known route is that route's 4xx, not "no route".
       meta.label = `${method} ${versioned ? '/v1' : ''}${template}`;
       apiVersions[versioned ? 'v1' : 'unversioned']++;
-      if (!versioned) {
-        // ADR-011 c: same contract, but on its way out. Tell the caller, machine-readably.
-        res.setHeader('Deprecation', DEPRECATED_SINCE);
-        res.setHeader('Sunset', SUNSET);
-        res.setHeader('Link', `</v1${url.pathname}>; rel="successor-version", <${VERSIONING_DOCS}>; rel="deprecation"`);
-      }
+      if (!versioned) markDeprecated(res, url.pathname);
       const resource = contract.match(method, contractPath); // throws 405 + Allow
       if (resource) {
         rateLimit(req, res, resource.meta); // 429 + Retry-After; RateLimit-* on every response
+        Router.authenticate(req, resource.meta); // Ch 13: identity BEFORE validation (401/403 before any 400)
         // The server never guesses: Accept without JSON → 406. Not for DELETE: its
         // success is a 204 with NO representation, so there is nothing to negotiate.
         if (method !== 'DELETE') requireJsonAcceptable(req);
@@ -295,10 +337,7 @@ export function createV1Handler(o: V1Options): (req: IncomingMessage, res: Serve
 
     // ── everything else: v0's domain handlers, adapted ─────────────────────
     meta.label = `${method} (delegated to v0)`;
-    const body = await readBody(req, o.maxBodyBytes); // 413 → the chokepoint
-    const parsed = toParsedRequest(req, url, body);
-    const client = resolveClient(req.socket.remoteAddress, parsed.headers, 'encrypted' in req.socket, o.trustedProxies);
-    return sendV0(res, v0(parsed, { clientIp: client.clientIp, protocol: client.protocol, requestId: meta.requestId }));
+    return delegateToV0(req, res, url, meta.requestId);
   }
 
   /**

@@ -88,8 +88,27 @@ export const EnvSchema = z.object({
   PULSELY_CLEARINGHOUSE_WEBHOOK_SECRET_PREVIOUS: z.string().min(32, 'must be at least 32 characters').optional(),
   // Ch 12: seed the synthetic rounding worklist (encounters that review lab orders). Default on.
   PULSELY_SEED_WORKLIST: z.enum(['0', '1']).default('1').transform((v) => v === '1'),
+  // Ch 13: serve TLS on the internal hop (ADR-006 re-encrypts edge → app). Both or neither.
+  PULSELY_TLS_CERT_FILE: z.string().min(1).optional(),
+  PULSELY_TLS_KEY_FILE: z.string().min(1).optional(),
+  // Ch 13: browser origins the CORS link allows (comma-separated, exact match). The
+  // Express service only; the node:http service sends no CORS headers at all.
+  PULSELY_CORS_ORIGINS: z
+    .string()
+    .default('https://app.pulsely.example')
+    .transform((s) =>
+      s
+        .split(',')
+        .map((x) => x.trim())
+        .filter(Boolean),
+    )
+    .pipe(z.array(z.url({ protocol: /^https?$/ }).refine((u) => URL.canParse(u) && new URL(u).origin === u, 'must be a bare origin (scheme://host[:port])'))),
   UV_THREADPOOL_SIZE: int(4).pipe(z.number().min(1).max(1024)),
-});
+})
+  .refine((e) => Boolean(e.PULSELY_TLS_CERT_FILE) === Boolean(e.PULSELY_TLS_KEY_FILE), {
+    path: ['PULSELY_TLS_CERT_FILE'],
+    message: 'set PULSELY_TLS_CERT_FILE and PULSELY_TLS_KEY_FILE together (or neither)',
+  });
 export type Config = z.output<typeof EnvSchema>;
 
 export class EnvError extends Error {

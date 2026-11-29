@@ -1,0 +1,29 @@
+# Ch 13 Ex 4: each deliberate misordering, and what it ships (vitest output, 2026-11-29T19:36Z)
+# canonical STACK: requestContext → securityHeaders → cors → rateLimit → accessLog → bodyParser → routes(authenticate → negotiate → validate → handle) → notFound → errorMapper
+  [auth AFTER validation] anonymous GET /v1/encounters?sort=bogus → 400: {"issues":[{"path":"sort","code":"custom","message":"sort must be one of: oldest, new, scheduled"}],"type":"https://erro
+  [error mapper BEFORE the routes] 401 came back as text/html; charset=utf-8 WITH A STACK TRACE
+  [rate limit AFTER the routes] a 401 carried no RateLimit-* headers: the limiter never saw it
+  [request id AFTER the body parser] the body parser's 413 has X-Request-Id=undefined and instance=unknown: not correlatable
+  [security headers AFTER the routes] a 401 went out without CSP/nosniff
+  [access log AFTER the routes] no access-log line for "GET /v1/appointment-slots → 200" (got 1 line(s))
+  [404 fallthrough BEFORE the routes] GET /v1/appointment-slots → 404
+  [cors AFTER the routes] preflight → 405 (ACAO undefined)
+ ✓ tests/express/ch13-order.test.ts > Ex 4: the canonical order satisfies every invariant > STACK and ROUTE_CHAIN are the book §5 order 1ms
+ ✓ tests/express/ch13-order.test.ts > Ex 4: the canonical order satisfies every invariant > authenticate runs before validate (validation never runs for an anonymous caller) 24ms
+ ✓ tests/express/ch13-order.test.ts > Ex 4: the canonical order satisfies every invariant > the error mapper is the LAST link: every error is problem+json with no stack 6ms
+ ✓ tests/express/ch13-order.test.ts > Ex 4: the canonical order satisfies every invariant > rate limiting runs before authentication (failed logins are budgeted too) 5ms
+ ✓ tests/express/ch13-order.test.ts > Ex 4: the canonical order satisfies every invariant > the request id is assigned FIRST (responses from the early links carry it too) 4ms
+ ✓ tests/express/ch13-order.test.ts > Ex 4: the canonical order satisfies every invariant > security headers are set before anything that can answer 6ms
+ ✓ tests/express/ch13-order.test.ts > Ex 4: the canonical order satisfies every invariant > the access log sees every request (success, 401, 404) with its final status 5ms
+ ✓ tests/express/ch13-order.test.ts > Ex 4: the canonical order satisfies every invariant > the 404 fallthrough comes AFTER the routes 4ms
+ ✓ tests/express/ch13-order.test.ts > Ex 4: the canonical order satisfies every invariant > cors answers preflight before routing (a browser preflight is not a 405) 2ms
+ ✓ tests/express/ch13-order.test.ts > Ex 4: every deliberate misordering is caught by the invariant it breaks > auth AFTER validation → caught by "authenticate runs before validate (validation never runs for an anonymous caller)" 3ms
+ ✓ tests/express/ch13-order.test.ts > Ex 4: every deliberate misordering is caught by the invariant it breaks > error mapper BEFORE the routes → caught by "the error mapper is the LAST link: every error is problem+json with no stack" 4ms
+ ✓ tests/express/ch13-order.test.ts > Ex 4: every deliberate misordering is caught by the invariant it breaks > rate limit AFTER the routes → caught by "rate limiting runs before authentication (failed logins are budgeted too)" 3ms
+ ✓ tests/express/ch13-order.test.ts > Ex 4: every deliberate misordering is caught by the invariant it breaks > request id AFTER the body parser → caught by "the request id is assigned FIRST (responses from the early links carry it too)" 4ms
+ ✓ tests/express/ch13-order.test.ts > Ex 4: every deliberate misordering is caught by the invariant it breaks > security headers AFTER the routes → caught by "security headers are set before anything that can answer" 7ms
+ ✓ tests/express/ch13-order.test.ts > Ex 4: every deliberate misordering is caught by the invariant it breaks > access log AFTER the routes → caught by "the access log sees every request (success, 401, 404) with its final status" 3ms
+ ✓ tests/express/ch13-order.test.ts > Ex 4: every deliberate misordering is caught by the invariant it breaks > 404 fallthrough BEFORE the routes → caught by "the 404 fallthrough comes AFTER the routes" 2ms
+ ✓ tests/express/ch13-order.test.ts > Ex 4: every deliberate misordering is caught by the invariant it breaks > cors AFTER the routes → caught by "cors answers preflight before routing (a browser preflight is not a 405)" 3ms
+ ✓ tests/express/ch13-order.test.ts > the node:http dispatcher keeps the same order (fixed in Ch 13: Ch 11 validated the query before authenticating) > anonymous GET /v1/encounters?sort=bogus is a 401, not a 400 that lists the sort allow-list 10ms
+      Tests  18 passed (18)

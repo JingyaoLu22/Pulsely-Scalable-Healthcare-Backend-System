@@ -20,6 +20,7 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { z } from 'zod';
 import { ProblemError } from '../lib/problem.js';
+import { authenticate, type AuthRequirement } from './actor.js';
 import { parseQuery } from './boundary.js';
 import type { Budget, Tier } from './rate-limit.js';
 
@@ -46,6 +47,11 @@ export interface RouteSpec<Q> {
   onLimiterFailure?: 'open' | 'closed';
   /** The tier for callers WITHOUT a session (still keyed per IP). Default 'anon'; a partner-facing ingress uses 'partner'. */
   anonTier?: Tier;
+  /**
+   * Ch 13: who the route admits, checked BEFORE the query is validated (book §8:
+   * rate-limit → authenticate → authorize → validate → handle). Absent: public.
+   */
+  auth?: AuthRequirement;
 }
 
 /** What the dispatcher needs to know before running the route (rate limiting). */
@@ -55,6 +61,7 @@ export interface RouteMeta {
   budget: Budget;
   onLimiterFailure: 'open' | 'closed';
   anonTier?: Tier;
+  auth?: AuthRequirement;
 }
 
 interface Route {
@@ -62,8 +69,14 @@ interface Route {
   template: string;
   pattern: RegExp;
   meta: RouteMeta;
+  /** The validation link alone: parse the query (400) and discard the result. */
+  validate: (c: BaseContext) => void;
+  /** Validate (again: it is pure and cheap) and handle, with the typed query. */
   run: (c: BaseContext) => Promise<void>;
 }
+
+/** One route, as a framework adapter needs it (Ch 13: the Express service mounts these link by link). */
+export type RouteEntry = Pick<Route, 'method' | 'template' | 'meta' | 'validate' | 'run'>;
 
 export interface RouteMatch {
   meta: RouteMeta;
@@ -88,7 +101,15 @@ export class Router {
       method,
       template,
       pattern: compileTemplate(template),
-      meta: { template, cost: spec.cost ?? 1, budget, onLimiterFailure: spec.onLimiterFailure ?? 'open', ...(spec.anonTier ? { anonTier: spec.anonTier } : {}) },
+      meta: {
+        template,
+        cost: spec.cost ?? 1,
+        budget,
+        onLimiterFailure: spec.onLimiterFailure ?? 'open',
+        ...(spec.anonTier ? { anonTier: spec.anonTier } : {}),
+        ...(spec.auth ? { auth: spec.auth } : {}),
+      },
+      validate: (c) => void parseQuery(spec.query, Object.fromEntries(c.url.searchParams)),
       // the schema and the handler are closed over together, so `query` is typed as Q without a cast
       run: (c) => handler({ ...c, query: parseQuery(spec.query, Object.fromEntries(c.url.searchParams)) }),
     });
@@ -98,6 +119,11 @@ export class Router {
   /** The template that owns this path, whatever the method (for metrics labels of 405s). */
   templateFor(path: string): string | undefined {
     return this.table.find((r) => r.pattern.test(path))?.template;
+  }
+
+  /** Every route, for a framework adapter (Ch 13). */
+  entries(): RouteEntry[] {
+    return this.table.map(({ method, template, meta, validate, run }) => ({ method, template, meta, validate, run }));
   }
 
   /** Every (method, template) pair, for the spec-conformance test. */
@@ -123,5 +149,10 @@ export class Router {
     }
     const m = route.pattern.exec(path);
     return { meta: route.meta, params: m ? m.slice(1).map((g) => g ?? '') : [], run: route.run };
+  }
+
+  /** Ch 13: the authentication link for a matched route (the node:http dispatcher calls it before validation). */
+  static authenticate(req: IncomingMessage, meta: RouteMeta): void {
+    if (meta.auth) authenticate(req, meta.auth);
   }
 }

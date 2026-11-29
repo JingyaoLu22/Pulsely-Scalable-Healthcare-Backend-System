@@ -88,9 +88,11 @@ distributed (V) → secured and operable (VI) → shipped (VII) → capstone (VI
 - **Book:** `tinyexpress` (~60 lines); **Pulsely on Express** with the canonical middleware order; asyncHandler; supertest async-error test (hang → fixed twice); ordering-invariant regression tests.
 - **New tech:** Express, supertest.
 - **Carried in (Ch 8 decision):** give the Express service the TLS listener ADR-006 requires and switch the Ch 6 edge from v0 to it; keep the ADR-008 lifecycle (tracked handlers, readiness window).
+- **Decided:** Express 5 (Express 4 only as a dev alias to reproduce the hang); helmet + cors implement the book's security-header and CORS links; the stack is data (`STACK`, `ROUTE_CHAIN`) and its order is regression-tested; raw capped bodies (webhook HMAC, ADR-010 semantics); one shared process bootstrap for both transports; the edge serves the Express service as `pulsely-api.internal`; v0's domain routes stay delegated → Ch 14 Patients module. ADR-013.
 
 ### Ch 14: NestJS, DI & Application Architecture
 - **Book:** Nest feature modules (Patients, Encounters, Scheduling, Claims, Worklist, Alerts, Search + Core); hexagonal `ClaimsModule` with ports and fakes; AuthGuard + `@Roles`, ValidationPipe overposting test; fail-fast ConfigModule; circular-dependency and scope-bubbling drills; **ADR-014**.
+- **Carried in (Ch 13):** v0's chart/vitals/documents/formulary routes join the contract in the Patients module; decide the fate of the two transports (node:http dispatcher, Express pipeline); the hand-wired composition root (`src/v1/bootstrap.ts`) is the DI pain Nest resolves; ADR-013's order maps onto middleware → guards → pipes → handler → filters.
 - **New tech:** NestJS.
 
 ## Part IV: Data & storage (persistence)

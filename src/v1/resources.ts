@@ -109,7 +109,15 @@ function idOr404<S extends z.ZodType>(schema: S, raw: string, what: string): z.o
  * deprecated ALIAS of /v1: their responses must stay what Ch 10 published,
  * including the Location they point to.
  */
-const versionPrefix = (req: IncomingMessage) => ((req.url ?? '').startsWith('/v1/') ? '/v1' : '');
+const versionPrefix = (req: IncomingMessage) => (fullUrl(req).startsWith('/v1/') ? '/v1' : '');
+
+/**
+ * The URL as the client sent it. A framework that MOUNTS a router at a prefix
+ * (Express, Ch 13) strips it from `req.url` and keeps the original elsewhere.
+ */
+export function fullUrl(req: IncomingMessage): string {
+  return 'originalUrl' in req && typeof req.originalUrl === 'string' ? req.originalUrl : (req.url ?? '/');
+}
 
 /** Diacritics- and case-insensitive form for patient lookup ("jose" finds "José"). */
 const fold = (s: string) => s.normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase();
@@ -160,12 +168,12 @@ export function contractRouter(d: ResourceDeps): Router {
   const r = new Router({ autoHead: true });
 
   // ── patients ─────────────────────────────────────────────────────────────
-  r.on('GET', '/patients', { query: z.strictObject(PageQuery), cost: 2 }, async (c) => {
+  r.on('GET', '/patients', { query: z.strictObject(PageQuery), cost: 2, auth: 'clinician' }, async (c) => {
     const actor = requireActor(c.req);
     const mine = d.store.listPatients().filter((p) => actor.careTeam.has(p.id));
     sendJson(c.res, 200, pageOf(c, mine, { name: 'id', spec: BY_ID }, {}, subOf(actor), toPatientResponse), NO_STORE);
   });
-  r.on('GET', '/patients/{patientId}', { query: NO_QUERY }, async (c) => {
+  r.on('GET', '/patients/{patientId}', { query: NO_QUERY, auth: 'clinician' }, async (c) => {
     const actor = requireActor(c.req);
     const id = idOr404(PatientIdSchema, param(c, 0), 'patient');
     const patient = d.store.getPatient(id);
@@ -173,7 +181,7 @@ export function contractRouter(d: ResourceDeps): Router {
     sendJson(c.res, 200, toPatientResponse(patient), NO_STORE);
   });
   const SearchQuery = z.strictObject({ ...PageQuery, q: z.string().trim().min(2).max(64) });
-  r.on('GET', '/search/patients', { query: SearchQuery, cost: 5 }, async (c) => {
+  r.on('GET', '/search/patients', { query: SearchQuery, cost: 5, auth: 'clinician' }, async (c) => {
     // The expensive read (cost 5, ADR-011): a scan over the panel today, an index in Ch 22.
     const actor = requireActor(c.req);
     const needle = fold(c.query.q);
@@ -184,14 +192,14 @@ export function contractRouter(d: ResourceDeps): Router {
 
   // ── encounters ───────────────────────────────────────────────────────────
   const EncounterList = z.strictObject({ ...PageQuery, patientId: PatientIdSchema.optional(), sort: sortParam(ENCOUNTER_SORTS, 'oldest') });
-  r.on('GET', '/encounters', { query: EncounterList, cost: 2 }, async (c) => {
+  r.on('GET', '/encounters', { query: EncounterList, cost: 2, auth: 'clinician' }, async (c) => {
     const actor = requireActor(c.req);
     const { patientId, sort } = c.query;
     const visible = d.clinical.listEncounters().filter((e) => actor.careTeam.has(e.patientId) && (patientId === undefined || e.patientId === patientId));
     const page = pageOf(c, visible, { name: sort, spec: ENCOUNTER_SORTS[sort] }, { patientId }, subOf(actor), (e) => encounterOut(c.req, e));
     sendJson(c.res, 200, page, NO_STORE);
   });
-  r.on('POST', '/encounters', { query: NO_QUERY }, async ({ req, res }) => {
+  r.on('POST', '/encounters', { query: NO_QUERY, auth: 'clinician' }, async ({ req, res }) => {
     const actor = requireActor(req);
     const input = parseJsonBody(req.headers, await readBody(req, d.maxBodyBytes), createEncounter);
     if (!d.store.getPatient(input.patientId) || !actor.careTeam.has(input.patientId))
@@ -200,7 +208,7 @@ export function contractRouter(d: ResourceDeps): Router {
     d.clinical.addEncounter(encounter);
     sendJson(res, 201, encounterOut(req, encounter), { ...NO_STORE, Location: `${versionPrefix(req)}/encounters/${encounter.id}`, ETag: etagFor(encounter.version) });
   });
-  r.on('GET', '/encounters/{encounterId}', { query: NO_QUERY }, async (c) => {
+  r.on('GET', '/encounters/{encounterId}', { query: NO_QUERY, auth: 'clinician' }, async (c) => {
     const actor = requireActor(c.req);
     const e = visibleEncounter(actor, param(c, 0));
     const etag = etagFor(e.version);
@@ -208,7 +216,7 @@ export function contractRouter(d: ResourceDeps): Router {
     if (ifNoneMatchHits(c.req.headers['if-none-match'], etag)) return sendEmpty(c.res, 304, { ETag: etag, ...NO_STORE });
     sendJson(c.res, 200, encounterOut(c.req, e), { ETag: etag, ...NO_STORE });
   });
-  r.on('PUT', '/encounters/{encounterId}', { query: NO_QUERY }, async (c) => {
+  r.on('PUT', '/encounters/{encounterId}', { query: NO_QUERY, auth: 'clinician' }, async (c) => {
     const actor = requireActor(c.req);
     const body = await readBody(c.req, d.maxBodyBytes);
     // From here to the save there is no await: in one process the
@@ -250,13 +258,13 @@ export function contractRouter(d: ResourceDeps): Router {
   r.on('GET', '/appointment-slots/{slotId}', { query: NO_QUERY }, async (c) => {
     sendJson(c.res, 200, toSlotResponse(slotOr404(param(c, 0))), PUBLIC_SHORT);
   });
-  r.on('GET', '/appointment-slots/{slotId}/booking', { query: NO_QUERY }, async (c) => {
+  r.on('GET', '/appointment-slots/{slotId}/booking', { query: NO_QUERY, auth: 'clinician' }, async (c) => {
     const actor = requireActor(c.req);
     const slot = slotOr404(param(c, 0));
     if (!slot.booking || !actor.careTeam.has(slot.booking.patientId)) throw notFound('booking');
     sendJson(c.res, 200, toBookingResponse({ ...slot, booking: slot.booking }), NO_STORE);
   });
-  r.on('PUT', '/appointment-slots/{slotId}/booking', { query: NO_QUERY }, async (c) => {
+  r.on('PUT', '/appointment-slots/{slotId}/booking', { query: NO_QUERY, auth: 'clinician' }, async (c) => {
     const actor = requireActor(c.req);
     const body = await readBody(c.req, d.maxBodyBytes);
     // no await from here to saveSlot(): check-then-set cannot interleave in one process
@@ -272,7 +280,7 @@ export function contractRouter(d: ResourceDeps): Router {
     d.clinical.saveSlot(booked);
     sendJson(c.res, 201, toBookingResponse(booked), { ...NO_STORE, Location: `${versionPrefix(c.req)}/appointment-slots/${slot.id}/booking` });
   });
-  r.on('DELETE', '/appointment-slots/{slotId}/booking', { query: NO_QUERY }, async (c) => {
+  r.on('DELETE', '/appointment-slots/{slotId}/booking', { query: NO_QUERY, auth: 'clinician' }, async (c) => {
     const actor = requireActor(c.req);
     const slot = slotOr404(param(c, 0));
     if (!slot.booking || !actor.careTeam.has(slot.booking.patientId)) throw notFound('booking'); // second DELETE: 404, same state
@@ -282,21 +290,21 @@ export function contractRouter(d: ResourceDeps): Router {
 
   // ── claims ───────────────────────────────────────────────────────────────
   const ClaimList = z.strictObject({ ...PageQuery, encounterId: EncounterIdSchema, sort: sortParam(CLAIM_SORTS, 'oldest') });
-  r.on('GET', '/claims', { query: ClaimList, cost: 2 }, async (c) => {
+  r.on('GET', '/claims', { query: ClaimList, cost: 2, auth: 'clinician' }, async (c) => {
     const actor = requireActor(c.req);
     const encounter = visibleEncounter(actor, c.query.encounterId);
     const claims = d.clinical.listClaims().filter((cl) => cl.encounterId === encounter.id);
     const sort = c.query.sort;
     sendJson(c.res, 200, pageOf(c, claims, { name: sort, spec: CLAIM_SORTS[sort] }, { encounterId: encounter.id }, subOf(actor), toClaimResponse), NO_STORE);
   });
-  r.on('GET', '/claims/{claimId}', { query: NO_QUERY }, async (c) => {
+  r.on('GET', '/claims/{claimId}', { query: NO_QUERY, auth: 'clinician' }, async (c) => {
     const actor = requireActor(c.req);
     const claim = d.clinical.getClaim(idOr404(ClaimIdSchema, param(c, 0), 'claim'));
     if (!claim || !actor.careTeam.has(claim.patientId)) throw notFound('claim');
     sendJson(c.res, 200, toClaimResponse(claim), NO_STORE);
   });
   // Money write: if the limiter can't be consulted, REFUSE (fail closed, ADR-011 b)
-  r.on('POST', '/claims', { query: NO_QUERY, onLimiterFailure: 'closed' }, async ({ req, res }) => submitClaim(req, res, d));
+  r.on('POST', '/claims', { query: NO_QUERY, onLimiterFailure: 'closed', auth: 'clinician' }, async ({ req, res }) => submitClaim(req, res, d));
 
   // ── orders (Ch 11) ───────────────────────────────────────────────────────
   const OrderList = z.strictObject({
@@ -306,7 +314,7 @@ export function contractRouter(d: ResourceDeps): Router {
     kind: z.enum(ORDER_KINDS).optional(),
     sort: sortParam(ORDER_SORTS, 'new'),
   });
-  r.on('GET', '/orders', { query: OrderList, cost: 2 }, async (c) => {
+  r.on('GET', '/orders', { query: OrderList, cost: 2, auth: 'principal' }, async (c) => {
     const who = requireClinicianOrPartner(c.req);
     const { patientId, status, kind, sort } = c.query;
     const rows = d.clinical
@@ -314,7 +322,7 @@ export function contractRouter(d: ResourceDeps): Router {
       .filter((o) => orderVisible(who, o) && (patientId === undefined || o.patientId === patientId) && (status === undefined || o.status === status) && (kind === undefined || o.kind === kind));
     sendJson(c.res, 200, pageOf(c, rows, { name: sort, spec: ORDER_SORTS[sort] }, { patientId, status, kind }, subOf(who), toOrderResponse), NO_STORE);
   });
-  r.on('GET', '/orders/{orderId}', { query: NO_QUERY }, async (c) => {
+  r.on('GET', '/orders/{orderId}', { query: NO_QUERY, auth: 'principal' }, async (c) => {
     const who = requireClinicianOrPartner(c.req);
     const order = d.clinical.getOrder(idOr404(OrderIdSchema, param(c, 0), 'order'));
     if (!order || !orderVisible(who, order)) throw notFound('order');

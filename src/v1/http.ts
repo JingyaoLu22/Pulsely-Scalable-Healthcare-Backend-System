@@ -26,7 +26,28 @@ export function sendEmpty(res: ServerResponse, status: 204 | 304, headers: Recor
   res.end();
 }
 
-const KEEP_ON_PROBLEM = /^(x-request-id|ratelimit-(limit|remaining|reset)|deprecation|sunset|link)$/;
+/**
+ * Headers that describe the REQUEST or the transport's POLICY, so they survive into
+ * a problem. Ch 13: the Express pipeline sets security headers (helmet) and CORS
+ * before any route runs. An error response needs them more than a success does: a
+ * 401 without `nosniff`/CSP is still a document a browser renders, and a 4xx without
+ * `Access-Control-Allow-Origin` is unreadable to the SPA that has to show it.
+ */
+const KEEP_ON_PROBLEM = new RegExp(
+  '^(' +
+    ['x-request-id', 'ratelimit-(limit|remaining|reset)', 'deprecation', 'sunset', 'link'].join('|') +
+    '|' +
+    // helmet (Ch 13)
+    ['content-security-policy', 'cross-origin-(opener|resource|embedder)-policy', 'origin-agent-cluster', 'referrer-policy', 'strict-transport-security'].join('|') +
+    '|' +
+    ['x-content-type-options', 'x-dns-prefetch-control', 'x-download-options', 'x-frame-options', 'x-permitted-cross-domain-policies', 'x-xss-protection'].join('|') +
+    '|' +
+    // cors (Ch 13); Vary: Origin keeps shared caches from replaying one origin's answer to another
+    'access-control-[a-z-]+|vary' +
+    // ADR-008: the lifecycle's `Connection: close` during a drain is transport policy too
+    '|connection' +
+    ')$',
+);
 
 /**
  * THE chokepoint's writer: one shape, `instance` = the correlation id.
@@ -89,11 +110,24 @@ export function ifMatchHolds(header: string, etag: string): boolean {
 
 // ── bounded body reading ─────────────────────────────────────────────────────
 /**
+ * Bytes a framework's body-parsing link already read (Ch 13). A request body is a
+ * ONE-SHOT stream: once a parser has drained it, reading `req` again waits for
+ * data that will never come (the "request that vanished", from our own code). So
+ * the parser hands its bytes over here, and readBody uses them instead.
+ */
+const preRead = new WeakMap<IncomingMessage, Buffer>();
+export function presetBody(req: IncomingMessage, body: Buffer): void {
+  preRead.set(req, body);
+}
+
+/**
  * Read at most `cap` bytes. Over the cap: reject with a 413 ProblemError (the
  * chokepoint answers) and keep DISCARDING the rest, up to 4× cap, instead of
  * closing, so the client can read the 413 rather than get EPIPE (Ch 7 lesson).
  */
 export function readBody(req: IncomingMessage, cap: number): Promise<Buffer> {
+  const already = preRead.get(req);
+  if (already) return already.length > cap ? Promise.reject(new ProblemError('payload-too-large', `body exceeds ${cap} bytes`)) : Promise.resolve(already);
   return new Promise((resolve, reject) => {
     const tooBig = () => new ProblemError('payload-too-large', `body exceeds ${cap} bytes`);
     const discardBudget = 4 * cap;

@@ -1,0 +1,5 @@
+an encounter on the care team    GET /encounters/:id  → 200 {"id":"01a1f82f-1e80-7000-8000-000000000000","patientId":"p-1001","reason":"Review Hemoglo
+the same id, another care team   GET /encounters/:id  → 404 {"type":"https://errors.pulsely.health/not-found","title":"Resource not found","status":40
+no session                       GET /encounters/:id  → 401 {"type":"https://errors.pulsely.health/unauthorized","title":"Authentication required","st
+not a uuid                       GET /encounters/123  → 404 {"type":"https://errors.pulsely.health/not-found","title":"Resource not found","status":40
+no such route                    GET /nope            → 404 Not Found

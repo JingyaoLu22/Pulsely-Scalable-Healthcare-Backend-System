@@ -1,0 +1,10 @@
+transport bench · node v26.5.0 · GET /v1/appointment-slots · 16 conns × 8s · Apple M3
+round 1
+  node:http rps=    17331  p50=0.83ms  p99=1.87ms  non-200=0
+  express   rps= 14785.79  p50=0.97ms  p99=2.23ms  non-200=0
+round 2
+  node:http rps= 17779.61  p50=0.82ms  p99=1.75ms  non-200=0
+  express   rps=  14597.6  p50=0.98ms  p99=2.27ms  non-200=0
+round 3
+  node:http rps= 17433.28  p50=0.83ms  p99=1.87ms  non-200=0
+  express   rps= 14263.43  p50=0.99ms  p99=2.37ms  non-200=0

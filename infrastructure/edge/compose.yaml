@@ -1,9 +1,13 @@
 # Pulsely dev EDGE (Ch 6): Envoy (TLS termination, h2/h3, L7 round-robin,
-# active readiness checks) in front of two Pulsely v0 instances that serve the
+# active readiness checks) in front of two Pulsely instances that serve the
 # RE-ENCRYPTED internal hop over TLS (ADR-006).
+# Ch 13: the instances are the EXPRESS service (src/express/main.ts: the v1
+# contract, GraphQL, the claim webhook, ops routes and the v0 domain routes,
+# behind one ordered middleware pipeline). Until Ch 12 they ran v0.
 #
-#   sh infrastructure/edge/certs/make-certs.sh     # once: local CA + certs
-#   npm run build                                  # v0 runs from dist/
+#   sh infrastructure/edge/certs/make-certs.sh     # once (re-run after Ch 13: new SAN pulsely-api.internal)
+#   npm run build                                  # the service runs from dist/
+#   export PULSELY_CURSOR_SECRET=$(openssl rand -hex 32)   # SHARED by app1 and app2 (Ch 11); never committed
 #   docker compose -f infrastructure/edge/compose.yaml up -d
 #   docker compose -f infrastructure/edge/compose.yaml --profile lab up -d   # + the lab client
 #
@@ -19,7 +23,7 @@ networks:
 x-app: &app
   image: node:26-bookworm-slim
   working_dir: /pulsely
-  command: ["node", "dist/src/v0/main.js"]
+  command: ["node", "dist/src/express/main.js"]
   volumes:
     - ../..:/pulsely:ro
     - ./certs/out:/certs:ro
@@ -30,8 +34,16 @@ x-app: &app
     PULSELY_TRUSTED_PROXIES: "10.60.0.2"          # the edge, and ONLY the edge
     # > 2 failed checks × 1 s interval. (Override with 0 to see why it matters.)
     PULSELY_READINESS_DRAIN_DELAY_MS: "${PULSELY_READINESS_DRAIN_DELAY_MS:-3000}"
-    PULSELY_DRAIN_TIMEOUT_MS: "10000"
-  stop_grace_period: 20s                          # > readiness delay + drain timeout
+    PULSELY_DRAIN_DEADLINE_MS: "10000"            # v1 name (v0's was PULSELY_DRAIN_TIMEOUT_MS: unknown names now exit 78)
+    PULSELY_EXPORT_TIME_CAP_MS: "8000"            # < the drain deadline, or a deploy force-kills exports (ADR-008)
+    # Ch 11: cursors minted by app1 must verify on app2. Empty → a per-process secret and a boot warning.
+    PULSELY_CURSOR_SECRET: "${PULSELY_CURSOR_SECRET:-}"
+    # Ch 11 lab switch: 0 turns the per-client token buckets off for load drills. Default on.
+    PULSELY_RATE_LIMIT: "${PULSELY_RATE_LIMIT:-1}"
+    PULSELY_CORS_ORIGINS: "https://app.pulsely.example"
+    # Ch 12 surfaces stay optional here: no orders service (the worklist reports lab orders
+    # unavailable) and no webhook secret (POST /v1/webhooks/claims answers 503).
+  stop_grace_period: 20s                          # > readiness delay + drain deadline
 
 services:
   edge:

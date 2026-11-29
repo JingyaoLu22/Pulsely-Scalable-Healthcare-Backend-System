@@ -18,6 +18,10 @@ import { InProcessBuckets, RateLimiter, type RatePolicy } from '../../src/v1/rat
 import { createV1Server, type V1ServerOptions } from '../../src/v1/server.js';
 import { analyzeBundle } from '../../src/v1/tasks.js';
 import { createStore } from '../../src/v0/store.js';
+import { createExpressApp, type ExpressAppOptions } from '../../src/express/app.js';
+
+/** Which pipeline serves the requests (Ch 13): the hand-written node:http dispatch, or Express. */
+export type Transport = 'node' | 'express';
 
 export interface V1Harness {
   base: string;
@@ -37,13 +41,24 @@ export interface V1Harness {
 const roomy = { capacity: 1_000_000, refillPerSec: 1_000_000 };
 export const UNLIMITED: RatePolicy = { anon: { read: roomy, write: roomy }, user: { read: roomy, write: roomy }, partner: { read: roomy, write: roomy } };
 
-export async function startV1(overrides: Partial<V1ServerOptions> = {}): Promise<V1Harness> {
+export interface V1Fixture {
+  options: V1ServerOptions;
+  clinical: ClinicalStore;
+  idempotency: IdempotencyStore;
+  clearinghouse: Clearinghouse;
+  logs: string[];
+  /** closes the lazily created worker pool, if a test made one */
+  closePools(): Promise<void>;
+}
+
+/** The test options without a server (Ch 13: supertest drives an Express `app` directly). */
+export function v1Options(overrides: Partial<V1ServerOptions> = {}): V1Fixture {
   const clinical = overrides.clinical ?? createClinicalStore();
   const idempotency = overrides.idempotency ?? new IdempotencyStore();
   const clearinghouse = overrides.clearinghouse ?? createClearinghouse(5);
   const logs: string[] = [];
   let cpu: CpuPool | undefined;
-  const server = createV1Server({
+  const options: V1ServerOptions = {
     store: createStore(),
     lifecycle: { isReady: () => true },
     chartsDir: path.resolve('data/synthetic/charts'),
@@ -69,7 +84,13 @@ export async function startV1(overrides: Partial<V1ServerOptions> = {}): Promise
     clinical,
     idempotency,
     clearinghouse,
-  });
+  };
+  return { options, clinical, idempotency, clearinghouse, logs, closePools: async () => void (await cpu?.close()) };
+}
+
+export async function startV1(overrides: Partial<V1ServerOptions> = {}, transport: Transport = 'node', express: ExpressAppOptions = {}): Promise<V1Harness> {
+  const { options, clinical, idempotency, clearinghouse, logs, closePools } = v1Options(overrides);
+  const server = transport === 'express' ? createV1Server(options, createExpressApp(options, express).app) : createV1Server(options);
   await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
   const { port } = server.address() as AddressInfo; // boundary-ok: listen() on a TCP port always yields an AddressInfo
   return {
@@ -82,13 +103,13 @@ export async function startV1(overrides: Partial<V1ServerOptions> = {}): Promise
     async close() {
       server.closeAllConnections();
       await new Promise((r) => server.close(r));
-      await cpu?.close();
+      await closePools();
     },
   };
 }
 
 export const SESSIONS = {
-  reyes: 'pulsely_session=sess-reyes', // care team p-1001, p-1003; rendering provider of what she schedules
+  reyes: 'pulsely_session=sess-reyes', // care team p-1001, p-1003; the rendering provider of the encounters this session schedules
   okafor: 'pulsely_session=sess-okafor', // care team p-1002
   nakamura: 'pulsely_session=sess-nakamura', // COVERING on p-1001, p-1003: sees Reyes's encounters, may not bill them
   acme: 'pulsely_session=sess-acme-labs', // Ch 11: an integration PARTNER (reference lab): sees the orders routed to it, nothing clinical

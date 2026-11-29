@@ -17,6 +17,9 @@ const FORBIDDEN: Array<[string, RegExp]> = [
   ['raw error statusCode', /\bstatusCode\s*=\s*[45]\d\d\b/],
   ['writeHead(4xx/5xx)', /\bwriteHead\(\s*[45]\d\d\b/],
   ['send(res, 4xx/5xx)', /\bsend\(\s*res\s*,\s*(\{\s*status\s*:\s*)?[45]\d\d\b/],
+  // Ch 13 (book Ex 2: "forbid ad-hoc res.json({error})"): the Express idioms. Every error goes through next(err) → the mapper.
+  ['Express res.status(4xx/5xx)', /\.status\(\s*[45]\d\d\b/],
+  ['Express res.sendStatus(4xx/5xx)', /\.sendStatus\(\s*[45]\d\d\b/],
 ];
 
 function* tsFiles(dir: string): Generator<string> {
@@ -52,6 +55,8 @@ describe('no ad-hoc error shapes (Ch 10 Ex 4)', () => {
         'res.statusCode = 500;',
         'res.writeHead(403);',
         "send(res, { status: 429, body: {} });",
+        "res.status(502).json({ detail: 'x' });",
+        'res.sendStatus(404);',
         "// json(404, { error: 'in a comment' })",
         "const s = 'json(500, { error })';",
         "json(503, {}); // problem-exempt: a reason",
@@ -63,6 +68,8 @@ describe('no ad-hoc error shapes (Ch 10 Ex 4)', () => {
       'raw error statusCode',
       'writeHead(4xx/5xx)',
       'send(res, 4xx/5xx)',
+      'Express res.status(4xx/5xx)',
+      'Express res.sendStatus(4xx/5xx)',
     ]);
   });
 

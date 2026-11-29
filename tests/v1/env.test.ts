@@ -36,6 +36,36 @@ describe('parseEnv (Ch 9: process.env is a boundary)', () => {
     expect(problems).toMatch(/^PULSELY_QUIET:/m);
   });
 
+  it('Ch 13: TLS files come in pairs, and CORS origins must be bare http(s) origins (no wildcard, no path)', () => {
+    const problems = (env: NodeJS.ProcessEnv) => {
+      try {
+        parseEnv(env);
+        return '';
+      } catch (e) {
+        return e instanceof EnvError ? e.problems.join('\n') : String(e);
+      }
+    };
+    expect(problems({ PULSELY_TLS_CERT_FILE: '/certs/internal.fullchain.pem' })).toMatch(/set PULSELY_TLS_CERT_FILE and PULSELY_TLS_KEY_FILE together/);
+    expect(problems({ PULSELY_TLS_CERT_FILE: 'a.pem', PULSELY_TLS_KEY_FILE: 'a.key' })).toBe('');
+    expect(problems({ PULSELY_CORS_ORIGINS: '*' })).toMatch(/PULSELY_CORS_ORIGINS/); // `*` with credentials is the classic CORS misconfiguration
+    expect(problems({ PULSELY_CORS_ORIGINS: 'https://app.pulsely.example/login' })).toMatch(/must be a bare origin/);
+    expect(problems({ PULSELY_CORS_ORIGINS: 'javascript:alert(1)' })).toMatch(/PULSELY_CORS_ORIGINS/);
+    expect(parseEnv({ PULSELY_CORS_ORIGINS: 'https://app.pulsely.example, http://localhost:5173' }).PULSELY_CORS_ORIGINS).toEqual(['https://app.pulsely.example', 'http://localhost:5173']);
+    expect(parseEnv({}).PULSELY_CORS_ORIGINS).toEqual(['https://app.pulsely.example']);
+  });
+
+  it('Ch 13: unreadable TLS files are a configuration error (exit 78), not a stack trace', async () => {
+    const child = spawn(process.execPath, ['--import', 'tsx', 'src/express/main.ts'], {
+      env: { ...process.env, PORT: '0', PULSELY_TLS_CERT_FILE: '/nonexistent/cert.pem', PULSELY_TLS_KEY_FILE: '/nonexistent/key.pem' },
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+    let stderr = '';
+    child.stderr.setEncoding('utf8').on('data', (d: string) => (stderr += d));
+    const code = await new Promise<number | null>((r) => child.on('exit', r));
+    expect(code).toBe(78);
+    expect(stderr).toMatch(/\[config\] TLS: .*no such file/i);
+  });
+
   it('black box: the server refuses to boot (exit 78) and says why', async () => {
     const child = spawn(process.execPath, ['--import', 'tsx', 'src/v1/main.ts'], {
       env: { ...process.env, PORT: '0', PULSELY_EXPORT_TIME_CAP_MS: '-5' },

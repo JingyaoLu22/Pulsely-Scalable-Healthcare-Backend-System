@@ -1,0 +1,7 @@
+async-error gotcha · node v26.5.0 · express4 4.22.3 / express5 5.3.0
+
+  tinyexpress, naked async   → HUNG: no response after 1.5 s   [unhandledRejection ×1]
+  Express 4, naked async     → HUNG: no response after 1.5 s   [unhandledRejection ×1]
+  Express 4 + asyncHandler   → 502 {"type":"https://errors.pulsely.health/upstream-unavailable","detail":
+  Express 5, naked async     → 502 {"type":"https://errors.pulsely.health/upstream-unavailable","detail":
+  Express 4, naked, NO listener → other side closed; the process EXITED with code 1 (unhandled rejection): every request on it is gone

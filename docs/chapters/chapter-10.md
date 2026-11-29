@@ -343,6 +343,8 @@ chart that moved from 403 to 404.
 - v0's own routes (vitals, chart, documents, formulary) are not in
   `openapi.yaml` yet; their errors are problem documents, but their shapes are
   undocumented. They join the contract when Express replaces the v0 delegation (Ch 13).
+  **Ch 13 update:** deferred again to the Ch 14 Patients module; Ch 13 replaced the
+  transport, not the resource design (see chapter-13 §10).
 - Content negotiation applies to contract routes only. v0 and ops routes ignore `Accept`.
 - `WWW-Authenticate: Cookie …` is not a registered scheme (lab stub; `Bearer` in Ch 32).
 - No 500 is documented per operation (a global note in `info.description` instead).

@@ -48,3 +48,12 @@ export function requireClinicianOrPartner(req: IncomingMessage): Actor | Partner
   name(p.clinicianId);
   return { providerId: ProviderIdSchema.parse(p.clinicianId), careTeam: new Set(p.careTeam) };
 }
+
+/** Who a route admits (Ch 13: declared on the route, checked by the pipeline BEFORE validation). */
+export type AuthRequirement = 'clinician' | 'principal';
+
+/** The pipeline's authentication link: 401 without a session, 403 for a principal this route doesn't admit. */
+export function authenticate(req: IncomingMessage, required: AuthRequirement): void {
+  if (required === 'clinician') requireActor(req);
+  else requireClinicianOrPartner(req);
+}

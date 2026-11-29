@@ -3,6 +3,7 @@
 - **Status:** Accepted (Ch 6). **Amends ADR-002** (which accepted a plaintext internal hop).
 - **Date:** 2026-11-25
 - **Implemented in:** `infrastructure/edge/` (Envoy) and `src/v0/server.ts` (TLS listener)
+- **Amended by [ADR-013](ADR-013-express-pipeline-and-middleware-order.md) (Ch 13, implementation only):** the upstream is the Express service (`src/express/main.ts`, TLS listener in `src/v1/server.ts`), named `pulsely-api.internal` (SNI, SAN match, health-check host); the edge owns HSTS (overwrites the app's copy) and logs the request id it mints. The decision itself is unchanged.
 
 ## Context
 
