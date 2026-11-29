@@ -1,0 +1,5 @@
+# Ch 14 Ex 4: NODE_ENV=production npm run start:nest, with no secrets set (2026-11-29T20:25Z)
+[config] invalid environment:
+  - PULSELY_CURSOR_SECRET: required: a per-process secret makes every instance reject the others' cursors (NODE_ENV=production)
+  - PULSELY_CLEARINGHOUSE_WEBHOOK_SECRET: required: without it the claim webhook answers 503 to the payer (NODE_ENV=production)
+exit code: 78

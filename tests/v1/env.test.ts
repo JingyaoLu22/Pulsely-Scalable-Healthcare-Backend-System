@@ -63,7 +63,7 @@ describe('parseEnv (Ch 9: process.env is a boundary)', () => {
     child.stderr.setEncoding('utf8').on('data', (d: string) => (stderr += d));
     const code = await new Promise<number | null>((r) => child.on('exit', r));
     expect(code).toBe(78);
-    expect(stderr).toMatch(/\[config\] TLS: .*no such file/i);
+    expect(stderr).toMatch(/\[config\][^]*TLS: .*no such file/i);
   });
 
   it('black box: the server refuses to boot (exit 78) and says why', async () => {

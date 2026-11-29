@@ -1,0 +1,5 @@
+scope drill · node v26.5.0 · @nestjs/core 12.5.0 · 16 conns × 6 s per variant
+
+  singleton rps= 24167  p50=0.58ms p99=1.43ms  index built 1× · controller built 1× (for 145222 requests)  wrong-clinician answers: 0/200
+  bubbled   rps=   517  p50=28.35ms p99=64.09ms  index built 3317× · controller built 3317× (for 3317 requests)  wrong-clinician answers: 0/200
+  leaky     rps=  6254  p50=2.27ms p99=5.03ms  index built 1× · controller built 1× (for 37744 requests)  wrong-clinician answers: 99/200

@@ -9,18 +9,11 @@
 import type { IncomingMessage } from 'node:http';
 import { ProblemError } from '../lib/problem.js';
 import { LAB_CHALLENGE, principalFromCookie } from '../v0/lab-sessions.js';
-import { ProviderIdSchema, type ProviderId } from './domain/ids.js';
+import { ProviderIdSchema } from './domain/ids.js';
 import { currentContext } from './context.js';
 
-export interface Actor {
-  providerId: ProviderId;
-  careTeam: ReadonlySet<string>;
-}
-
-/** An integration partner (Ch 11): sees only what is routed to its organisation. */
-export interface PartnerActor {
-  partnerId: string;
-}
+import type { Actor, PartnerActor } from './domain/actors.js';
+export type { Actor, PartnerActor } from './domain/actors.js';
 
 const unauthorized = () => new ProblemError('unauthorized', 'sign in required', {}, { 'WWW-Authenticate': LAB_CHALLENGE });
 const name = (id: string) => {

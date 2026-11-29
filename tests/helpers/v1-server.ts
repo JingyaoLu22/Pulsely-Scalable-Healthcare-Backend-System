@@ -19,9 +19,11 @@ import { createV1Server, type V1ServerOptions } from '../../src/v1/server.js';
 import { analyzeBundle } from '../../src/v1/tasks.js';
 import { createStore } from '../../src/v0/store.js';
 import { createExpressApp, type ExpressAppOptions } from '../../src/express/app.js';
+import { AppModule } from '../../src/nest/app.module.js';
+import { createNestApp } from '../../src/nest/create.js';
 
-/** Which pipeline serves the requests (Ch 13): the hand-written node:http dispatch, or Express. */
-export type Transport = 'node' | 'express';
+/** Which pipeline serves the requests: the hand-written node:http dispatch (Ch 7), Express (Ch 13), NestJS (Ch 14). */
+export type Transport = 'node' | 'express' | 'nest';
 
 export interface V1Harness {
   base: string;
@@ -90,7 +92,9 @@ export function v1Options(overrides: Partial<V1ServerOptions> = {}): V1Fixture {
 
 export async function startV1(overrides: Partial<V1ServerOptions> = {}, transport: Transport = 'node', express: ExpressAppOptions = {}): Promise<V1Harness> {
   const { options, clinical, idempotency, clearinghouse, logs, closePools } = v1Options(overrides);
-  const server = transport === 'express' ? createV1Server(options, createExpressApp(options, express).app) : createV1Server(options);
+  let nest: Awaited<ReturnType<typeof createNestApp>> | undefined;
+  if (transport === 'nest') nest = await createNestApp(AppModule.fromOptions(options, express));
+  const server = nest ? createV1Server(options, nest.listener) : transport === 'express' ? createV1Server(options, createExpressApp(options, express).app) : createV1Server(options);
   await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
   const { port } = server.address() as AddressInfo; // boundary-ok: listen() on a TCP port always yields an AddressInfo
   return {
@@ -103,6 +107,7 @@ export async function startV1(overrides: Partial<V1ServerOptions> = {}, transpor
     async close() {
       server.closeAllConnections();
       await new Promise((r) => server.close(r));
+      await nest?.app.close();
       await closePools();
     },
   };
@@ -121,3 +126,19 @@ export const ENCOUNTER = {
   durationMinutes: 20,
   scheduledFor: '2026-12-01T09:00:00-05:00',
 };
+
+/**
+ * Ch 14: SIGNED-BEFORE-BILLED. A test that bills needs a signed encounter: create
+ * one, then sign the version just read (If-Match = the ETag the create returned).
+ * `prefix` is '/v1' or '' (the deprecated alias). Returns the encounter id.
+ */
+export async function signedEncounter(base: string, o: { cookie?: string; prefix?: string; body?: unknown } = {}): Promise<string> {
+  const cookie = o.cookie ?? SESSIONS.reyes;
+  const prefix = o.prefix ?? '/v1';
+  const created = await fetch(`${base}${prefix}/encounters`, { method: 'POST', headers: { cookie, 'content-type': 'application/json' }, body: JSON.stringify(o.body ?? ENCOUNTER) });
+  if (created.status !== 201) throw new Error(`create encounter: ${created.status} ${await created.text()}`);
+  const { id } = (await created.json()) as { id: string };
+  const signed = await fetch(`${base}${prefix}/encounters/${id}/signature`, { method: 'POST', headers: { cookie, 'if-match': created.headers.get('etag') ?? '' } });
+  if (signed.status !== 200) throw new Error(`sign encounter: ${signed.status} ${await signed.text()}`);
+  return id;
+}

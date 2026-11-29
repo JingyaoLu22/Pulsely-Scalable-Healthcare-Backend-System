@@ -86,7 +86,10 @@ async function run(mode: 'naive' | 'keyed') {
       headers: { cookie: COOKIE, 'content-type': 'application/json' },
       body: JSON.stringify({ patientId: 'p-1001', reason: `Visit ${i + 1}`, durationMinutes: 20, scheduledFor: '2026-12-01T09:00:00Z' }),
     });
-    encounters.push((await res.json()).id);
+    const id = (await res.json()).id;
+    // Ch 14: signed-before-billed
+    await fetch(`${base}/encounters/${id}/signature`, { method: 'POST', headers: { cookie: COOKIE, 'if-match': res.headers.get('etag') ?? '' } });
+    encounters.push(id);
   }
 
   const trail: string[][] = [];

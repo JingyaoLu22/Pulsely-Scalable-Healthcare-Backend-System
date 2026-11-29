@@ -1,0 +1,29 @@
+# Ch 14 tests (vitest --reporter=verbose tests/nest), 2026-11-29T20:32Z
+ ✓ tests/nest/ch14-di-drills.test.ts > Ex 5a: a circular dependency > is refused (symbol tokens: by a crash in Nest 12.5’s own message; string tokens: the real diagnosis; class tokens: before Nest runs), the forwardRef bandage boots with a half-built object, and the port fix boots clean
+  [ex2] signed-before-billed rule evaluated in 1.395 ms
+ ✓ tests/nest/ch14-claims-hexagonal.test.ts > Ex 2: ClaimService with every port faked (no storage, no network) > signed-before-billed: an UNSIGNED encounter is refused, and nothing is transmitted, stored, billed or notified
+ ✓ tests/nest/ch14-claims-hexagonal.test.ts > Ex 2: ClaimService with every port faked (no storage, no network) > a SIGNED encounter: transmitted once, stored, the encounter marked billed, the billing worklist notified
+ ✓ tests/nest/ch14-claims-hexagonal.test.ts > Ex 2: ClaimService with every port faked (no storage, no network) > the checks run in contract order, each before any clearinghouse call: unknown → not yours to bill → not signed
+ ✓ tests/nest/ch14-claims-hexagonal.test.ts > Ex 2: ClaimService with every port faked (no storage, no network) > the Notifier port contains a messaging outage: the claim is still submitted and recorded
+ ✓ tests/nest/ch14-architecture.test.ts > Ch 14: the architecture, read back from the code > 1. the Nest contract routes are exactly the published operations
+ ✓ tests/nest/ch14-architecture.test.ts > Ch 14: the architecture, read back from the code > 2. each operation’s policy equals the node:http router’s (cost, budget, limiter failure mode, anon tier, who)
+ ✓ tests/nest/ch14-architecture.test.ts > Ch 14: the architecture, read back from the code > 3. deny by default: every routed handler declares @Roles or @Public
+ ✓ tests/nest/ch14-architecture.test.ts > Ch 14: the architecture, read back from the code > 4. every constructor parameter of every Nest class is injected explicitly (@Inject)
+ ✓ tests/nest/ch14-architecture.test.ts > Ch 14: the architecture, read back from the code > 5. dependencies point inward: the Claims domain + use case, and every service, import no framework, adapter or HTTP
+ ✓ tests/nest/ch14-pipeline.test.ts > Ex 3: AuthGuard + @Roles, before any input is read > no session → 401; a partner on a clinician-only route → 403; a partner on @Roles(clinician, partner) → 200
+ ✓ tests/nest/ch14-pipeline.test.ts > Ex 3: AuthGuard + @Roles, before any input is read > guards before pipes: an anonymous caller with a bad query gets 401, never the 400 that would describe the schema
+ ✓ tests/nest/ch14-pipeline.test.ts > Ex 3: the overposting attack, structurally dead > server-owned fields (status, clearinghouseRef, paidAmountCents, totalCents) → 422 before the handler: nothing transmitted, no claim, the key unused
+ ✓ tests/nest/ch14-pipeline.test.ts > Ex 3: the overposting attack, structurally dead > an unsigned encounter is a 409 encounter-not-signed (the domain error, mapped in one table)
+ ✓ tests/nest/ch14-config.test.ts > Ex 4: fail at boot, not under load > NODE_ENV=production without the secrets: refuses to start (exit 78) and names every missing value
+ ✓ tests/nest/ch14-pipeline.test.ts > the Ch 13 order invariants, under Nest’s fixed slot order > every error is problem+json with no stack; CSP and X-Request-Id on all of them; the 401 is rate-limited (limiter before auth)
+ ✓ tests/nest/ch14-pipeline.test.ts > the Ch 13 order invariants, under Nest’s fixed slot order > a pipe’s 413 carries the request id; the access log sees 200, 401 and 404 with their final status
+ ✓ tests/nest/ch14-pipeline.test.ts > the Ch 13 order invariants, under Nest’s fixed slot order > CORS preflight is answered by middleware before routing (204, no rate-limit charge); HEAD on a contract GET works; HEAD on an ops GET is 405
+ ✓ tests/nest/ch14-pipeline.test.ts > authenticate BEFORE reading the body (Nest pipes run after guards) > nest: an anonymous POST that never finishes its body → an immediate 401
+ ✓ tests/nest/ch14-di-drills.test.ts > Ex 5b: scope > a singleton that stores the caller on `this` across an await answers some requests for the WRONG clinician; the stateless singleton never does
+ ✓ tests/nest/ch14-config.test.ts > Ex 4: fail at boot, not under load > NODE_ENV=production with a lab switch on: refuses to start
+ ✓ tests/nest/ch14-pipeline.test.ts > authenticate BEFORE reading the body (Nest pipes run after guards) > express: an anonymous POST that never finishes its body → no answer within 500 ms (the body is being awaited)
+ ✓ tests/nest/ch14-config.test.ts > Ex 4: fail at boot, not under load > NODE_ENV=production with the secrets: boots and serves
+ ✓ tests/nest/ch14-di-drills.test.ts > Ex 5b: scope > scope bubbling: a hot singleton that depends on a request-scoped provider is rebuilt (with its controller) on EVERY request
+ ✓ tests/nest/ch14-config.test.ts > Ex 4: fail at boot, not under load > THE CONTRAST (development): the same missing secret boots fine, and surfaces later, on one route, as a 503 to the payer
+ Test Files  5 passed (5)
+      Tests  25 passed (25)

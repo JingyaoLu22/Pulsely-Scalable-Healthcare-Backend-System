@@ -1,0 +1,13 @@
+module → imports | exports
+  AlertsModule       → CoreModule  |  AlertsService
+  AppModule          → CoreModule, PatientsModule, SearchModule, EncountersModule, SchedulingModule, OrdersModule, AlertsModule, ClaimsModule, PlatformModule, WorklistModule, OpsModule  |  (nothing)
+  ClaimsModule       → EncountersModule, AlertsModule, CoreModule  |  ClaimService
+  CoreModule         → (none)  |  V1Options, PatientDirectory, ClinicalStore, ClearinghouseVendor, CursorCodec, IdempotencyStore, DeprecationTracker, WebhookReceiver, Log, Clock, Runtime
+  EncountersModule   → PatientsModule, CoreModule  |  EncountersService
+  OpsModule          → PlatformModule, CoreModule  |  (nothing)
+  OrdersModule       → CoreModule  |  OrdersService
+  PatientsModule     → CoreModule  |  PatientsService
+  PlatformModule     → PatientsModule, SearchModule, EncountersModule, SchedulingModule, OrdersModule, AlertsModule, ClaimsModule, CoreModule  |  Kernel
+  SchedulingModule   → PatientsModule, CoreModule  |  SchedulingService
+  SearchModule       → PatientsModule, CoreModule  |  SearchService
+  WorklistModule     → PlatformModule, CoreModule  |  (nothing)

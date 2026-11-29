@@ -1,0 +1,52 @@
+################ 1. the service's pipeline through the edge (dist/src/nest/main.js)
+  GET /v1/appointment-slots (public)           2 200 application/json
+  GET /v1/patients (no session)                2 401 application/problem+json
+  GET /v1/patients (session)                   2 200 application/json
+  GET /v1/encounters?sort=bogus (no session)   2 401 application/problem+json
+  GET /v1/nope                                 2 404 application/problem+json
+  DELETE /v1/appointment-slots                 2 405 application/problem+json
+  OPTIONS /v1/encounters (preflight, allowed)  2 204 
+  GET /graphql                                 2 405 application/problem+json
+  GET /healthz (v0 route, delegated)           2 200 application/json
+  GET /reference/formulary (v0 route)          2 200 application/json
+  POST /v1/claims, unsigned encounter          2 409 application/problem+json
+  response headers on the 401 (security + correlation survive the problem writer; HSTS once, from the edge):
+    x-request-id: ddd8503d-cda1-486b-a9c9-12b2eaf75775
+    content-security-policy: default-src 'none';frame-ancestors 'none'
+    x-content-type-options: nosniff
+    x-frame-options: DENY
+    ratelimit-limit: 20
+    content-type: application/problem+json
+    strict-transport-security: max-age=31536000; includeSubDomains
+    server: envoy
+  one correlation id, minted by the EDGE (the client's 'client-chosen' is not trusted), adopted by the app:
+    [edge] 20:28:51.904 HTTP/2 GET /v1/patients -> 401 flags=- upstream=10.60.0.12:3443 tls=TLSv1.3 rid=711a8353-5623-4d4e-969f-f6f704ce9ccd 1ms
+    app2: [req] GET /v1/patients → 401 0.3ms requestId=711a8353-5623-4d4e-969f-f6f704ce9ccd
+
+################ 2. a cursor minted by app1 verifies on app2 (PULSELY_CURSOR_SECRET shared)
+  app1 GET /v1/encounters?limit=5            → 200: 5 items, first 01a1f82f-1e80-7000-8000-000000000000, nextCursor yes
+  app2 GET /v1/encounters?limit=5&cursor=…   → 200: 5 items, first 01a1f82f-3208-7000-8000-000000000005, nextCursor yes
+  app2 same cursor, last character changed   → 400: invalid cursor
+
+################ 3. per-instance buckets: 30 anonymous list reads (cost 2; anon read = 20 tokens, +2/s) in a burst
+  through the edge (round-robin over app1 + app2):
+      16 200
+      14 429
+  straight at app1 only (from the client container, its own bucket):
+      10 200
+      20 429
+  (each instance keeps its own buckets, so N instances admit about N times the budget: Ch 21 shares them)
+
+################ 4. rolling restart under load (32 TLS clients, GET /v1/appointment-slots, limiter OFF for the load test)
+  t≈3s  stop app1 (SIGTERM)
+  app1 stopped; start it again
+  stop app2 (SIGTERM)
+  app2 stopped; start it again
+  completed=325923 rps=13578.71 p50=1.98ms p99=10.34ms max=114.31ms
+  statuses={"200":325923} non-200=0  dropped=0 requestTimeouts=0 refused=0
+    app1: [shutdown] SIGTERM: readiness → 503; serving 3000 ms while the LB notices; 0 in flight
+    app1: [shutdown] closing the listener; waiting on 0 in-flight request(s), deadline 10000 ms
+    app1: [shutdown] drained 2287 request(s) in 3003 ms (0 in flight at the signal, 2287 accepted during the readiness window); exit 0
+    app2: [shutdown] SIGTERM: readiness → 503; serving 3000 ms while the LB notices; 3 in flight
+    app2: [shutdown] closing the listener; waiting on 0 in-flight request(s), deadline 10000 ms
+    app2: [shutdown] drained 1850 request(s) in 3002 ms (3 in flight at the signal, 1847 accepted during the readiness window); exit 0

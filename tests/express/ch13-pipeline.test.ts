@@ -18,7 +18,7 @@ import { createLifecycle } from '../../src/v1/lifecycle.js';
 import { createV1Server } from '../../src/v1/server.js';
 import { syntheticBundle } from '../../src/v1/tasks.js';
 import { signatureHeader } from '../../src/v1/webhooks.js';
-import { ENCOUNTER, SESSIONS, v1Options } from '../helpers/v1-server.js';
+import { ENCOUNTER, SESSIONS, signedEncounter, v1Options } from '../helpers/v1-server.js';
 
 const ORIGIN = 'https://app.pulsely.example';
 const WEBHOOK_SECRET = randomBytes(32).toString('hex'); // per run, never committed
@@ -115,14 +115,28 @@ describe('bodyParser: bytes read once, capped, only for the routes this app owns
     const ok = await request(app).post('/fhir/bundles/analyze?mode=main').set('content-type', 'application/fhir+json').send(bundle);
     expect(ok.status).toBe(200);
     expect(ok.body.bytes).toBe(Buffer.byteLength(bundle));
-    const tooBig = await request(app).post('/fhir/bundles/analyze?mode=main').set('content-type', 'application/fhir+json').send(syntheticBundle(1_200_000));
-    expect(tooBig.status).toBe(413);
+    // The server rules 413 as soon as the cap is crossed and closes, while the client may
+    // still be WRITING: it then sees EPIPE/ECONNRESET instead of the response (a race; found
+    // flaking in Ch 14's 3× run). So: the client sees the 413 or a cut connection, and the
+    // server's OWN record (the access log) says 413.
+    const tooBig = await request(app)
+      .post('/fhir/bundles/analyze?mode=main')
+      .set('content-type', 'application/fhir+json')
+      .send(syntheticBundle(1_200_000))
+      .then(
+        (r) => r.status,
+        (e: unknown) => (e instanceof Error && 'code' in e ? String(e.code) : 'error'),
+      );
+    expect([413, 'EPIPE', 'ECONNRESET']).toContain(tooBig);
+    await new Promise((r) => setTimeout(r, 20));
+    expect(f.logs.some((l) => /POST \/fhir\/bundles\/analyze\?mode=main → 413/.test(l))).toBe(true);
   });
 });
 
 describe('the Ch 12 surfaces, behind the Express pipeline', () => {
   async function newClaim(): Promise<string> {
     const enc = await request(app).post('/v1/encounters').set('cookie', SESSIONS.reyes).send(ENCOUNTER);
+    await request(app).post(`/v1/encounters/${enc.body.id}/signature`).set('cookie', SESSIONS.reyes).set('if-match', String(enc.headers.etag)); // Ch 14: signed-before-billed
     const claim = await request(app)
       .post('/v1/claims')
       .set('cookie', SESSIONS.reyes)
@@ -208,7 +222,7 @@ describe('ADR-008 on the Express server: graceful drain', () => {
     await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
     const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`; // boundary-ok: TCP listen
     try {
-      const enc = await (await fetch(`${base}/v1/encounters`, { method: 'POST', headers: { cookie: SESSIONS.reyes, 'content-type': 'application/json' }, body: JSON.stringify(ENCOUNTER) })).json();
+      const enc = { id: await signedEncounter(base) }; // Ch 14: signed-before-billed
       const claim = fetch(`${base}/v1/claims`, {
         method: 'POST',
         headers: { cookie: SESSIONS.reyes, 'content-type': 'application/json', 'idempotency-key': randomUUID() },

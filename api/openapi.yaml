@@ -5,7 +5,7 @@ openapi: 3.1.0
 # Spectral (`npm run lint:api`, ruleset .spectral.yaml). All data is synthetic.
 info:
   title: Pulsely API
-  version: 1.2.0
+  version: 1.3.0
   summary: Connected-care platform (synthetic, learning project)
   description: |
     Resource-oriented HTTP API (Richardson L2). Status codes follow the policy table in
@@ -40,6 +40,12 @@ info:
     and `RateLimit-Reset` (seconds until full); a `429` carries `Retry-After`. Back off with
     jitter. (If the limiter itself is unavailable, reads are served without these headers;
     claim submission is refused with a 503.)
+
+    **Signed before billed (1.3.0, Ch 14).** An encounter is billable only after its rendering
+    provider signs the note: `POST /encounters/{encounterId}/signature` with `If-Match` (you sign
+    the version you reviewed). `POST /claims` for an unsigned encounter is `409`
+    (`encounter-not-signed`); a signed note is locked (`PUT` is `409 encounter-signed`). This
+    closes a billing-compliance hole: until 1.3.0 an unattested visit could be billed.
   contact:
     name: Pulsely (learning project)
     url: https://pulsely.example
@@ -258,10 +264,47 @@ paths:
         '401': { $ref: '#/components/responses/Unauthorized' }
         '404': { $ref: '#/components/responses/NotFound' }
         '406': { $ref: '#/components/responses/NotAcceptable' }
+        '409': { $ref: '#/components/responses/EncounterSigned' }
         '412': { $ref: '#/components/responses/PreconditionFailed' }
         '413': { $ref: '#/components/responses/PayloadTooLarge' }
         '415': { $ref: '#/components/responses/UnsupportedMediaType' }
         '422': { $ref: '#/components/responses/Validation' }
+        '428': { $ref: '#/components/responses/PreconditionRequired' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+  /encounters/{encounterId}/signature:
+    parameters:
+      - $ref: '#/components/parameters/EncounterId'
+    post:
+      tags: [encounters]
+      operationId: signEncounter
+      summary: Sign the encounter note (1.3.0)
+      description: |
+        The rendering provider attests the note. `If-Match` must carry the ETag of the version
+        being signed (you sign what you reviewed): absent is 428, stale is 412. A covering
+        clinician can read the note but not sign it (403). Signing twice is 409, except a retry
+        of a signature that already happened (lost response), which answers 200 with the
+        signed encounter. A signed note is locked and becomes billable. No request body.
+      parameters:
+        - $ref: '#/components/parameters/IfMatch'
+        - $ref: '#/components/parameters/PulselyClient'
+      responses:
+        '200':
+          description: Signed; the new version's ETag is returned
+          headers:
+            ETag: { $ref: '#/components/headers/ETag' }
+            X-Request-Id: { $ref: '#/components/headers/XRequestId' }
+            RateLimit-Limit: { $ref: '#/components/headers/RateLimitLimit' }
+            RateLimit-Remaining: { $ref: '#/components/headers/RateLimitRemaining' }
+            RateLimit-Reset: { $ref: '#/components/headers/RateLimitReset' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Encounter' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '406': { $ref: '#/components/responses/NotAcceptable' }
+        '409': { $ref: '#/components/responses/EncounterSigned' }
+        '412': { $ref: '#/components/responses/PreconditionFailed' }
         '428': { $ref: '#/components/responses/PreconditionRequired' }
         '429': { $ref: '#/components/responses/TooManyRequests' }
 
@@ -450,7 +493,9 @@ paths:
       description: |
         The key is scoped to the caller. Same key + same body: the stored response is replayed
         (`Idempotent-Replayed: true`) and nothing is resubmitted. Same key while the first request
-        is still running: 409. Same key + different body: 422. Missing key: 400.
+        is still running: 409. Same key + different body: 422. Missing key: 400. Since 1.3.0 the
+        encounter must be signed first (409 `encounter-not-signed`); only its rendering provider
+        may bill it (403).
       parameters:
         - $ref: '#/components/parameters/IdempotencyKey'
       requestBody:
@@ -480,7 +525,7 @@ paths:
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '406': { $ref: '#/components/responses/NotAcceptable' }
-        '409': { $ref: '#/components/responses/IdempotencyInFlight' }
+        '409': { $ref: '#/components/responses/ClaimConflict' }
         '413': { $ref: '#/components/responses/PayloadTooLarge' }
         '415': { $ref: '#/components/responses/UnsupportedMediaType' }
         '422': { $ref: '#/components/responses/Validation' }
@@ -842,7 +887,7 @@ components:
     Encounter:
       type: object
       additionalProperties: false
-      required: [id, patientId, reason, durationMinutes, scheduledFor, note, noteContent, status, createdAt, updatedAt]
+      required: [id, patientId, reason, durationMinutes, scheduledFor, note, noteContent, status, createdAt, updatedAt, signedAt]
       properties:
         id: { $ref: '#/components/schemas/EncounterId' }
         patientId: { $ref: '#/components/schemas/PatientId' }
@@ -857,6 +902,10 @@ components:
         status: { type: string, enum: [scheduled, arrived, in-progress, signed, billed] }
         createdAt: { type: string, format: date-time }
         updatedAt: { type: string, format: date-time }
+        signedAt:
+          type: [string, 'null']
+          format: date-time
+          description: When the rendering provider signed the note (1.3.0); null while unsigned.
     EncounterPage:
       type: object
       additionalProperties: false
@@ -1072,10 +1121,23 @@ components:
       content:
         application/problem+json:
           schema: { $ref: '#/components/schemas/Problem' }
-    IdempotencyInFlight:
-      description: A request with this Idempotency-Key is still being processed; retry shortly
+    EncounterSigned:
+      description: The note is signed (a legal record); it is not edited in place and cannot be signed again
       headers:
-        Retry-After: { $ref: '#/components/headers/RetryAfter' }
+        X-Request-Id: { $ref: '#/components/headers/XRequestId' }
+        RateLimit-Limit: { $ref: '#/components/headers/RateLimitLimit' }
+        RateLimit-Remaining: { $ref: '#/components/headers/RateLimitRemaining' }
+        RateLimit-Reset: { $ref: '#/components/headers/RateLimitReset' }
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+    ClaimConflict:
+      description: 'Either the Idempotency-Key is still being processed (type idempotency-in-flight, with Retry-After), or the encounter is not signed yet (type encounter-not-signed: sign the note, then bill it)'
+      headers:
+        Retry-After:
+          description: Present for idempotency-in-flight only; seconds to wait before retrying
+          required: false
+          schema: { type: string, pattern: '^[0-9]+$' }
         X-Request-Id: { $ref: '#/components/headers/XRequestId' }
         RateLimit-Limit: { $ref: '#/components/headers/RateLimitLimit' }
         RateLimit-Remaining: { $ref: '#/components/headers/RateLimitRemaining' }

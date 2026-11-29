@@ -2,7 +2,10 @@
  * The encounter ENTITY: Pulsely's private truth, not a wire format. Its lifecycle
  * (book brief): scheduled → arrived → in-progress → signed → billed. Ch 9 creates
  * encounters; Ch 10 lets clinicians REPLACE the editable fields (incl. the note)
- * under optimistic concurrency: `version` is the ETag. Status transitions: Ch 16+.
+ * under optimistic concurrency: `version` is the ETag. Ch 14 adds the two
+ * transitions billing depends on: SIGN (the rendering provider attests the note;
+ * from then on it is locked) and BILLED (the first claim was submitted).
+ * arrived / in-progress (check-in, rooming) are still not modelled: Ch 16.
  */
 import type { CreateEncounterRequest, ReplaceEncounterRequest } from '../contracts/encounters.js';
 import { newEncounterId, type EncounterId, type PatientId, type ProviderId } from './ids.js';
@@ -28,6 +31,34 @@ export interface Encounter {
   readonly version: number;
   /** Ch 12: the lab order this visit reviews (the worklist shows its result). Internal: not in the REST DTO. */
   readonly labOrderId: OrderId | null;
+  /** Ch 14: when the rendering provider signed the note (null until then). */
+  readonly signedAt: Date | null;
+}
+
+/** States a note can still be signed from. */
+export const SIGNABLE: ReadonlySet<EncounterStatus> = new Set(['scheduled', 'arrived', 'in-progress']);
+/** A signed (or billed) note is a legal record: it is not edited in place (addenda: Ch 16). */
+export const isLocked = (e: Encounter): boolean => e.status === 'signed' || e.status === 'billed';
+/** Signed-before-billed: only an attested encounter can be billed (book Ch 14 §1). */
+export const isBillable = (e: Encounter): boolean => e.status === 'signed' || e.status === 'billed';
+
+/** Why a sign attempt cannot apply (the adapter maps each to HTTP). */
+export type SignRefusal = 'not-rendering-provider' | 'already-signed';
+
+/**
+ * Sign the note. Only the rendering provider attests their own note (a covering
+ * colleague can read it, not sign it). Signing is a new version: whoever signs
+ * must have read THIS version (the adapter enforces If-Match).
+ */
+export function signEncounter(e: Encounter, by: ProviderId, now: Date): Encounter | SignRefusal {
+  if (e.providerId !== by) return 'not-rendering-provider';
+  if (!SIGNABLE.has(e.status)) return 'already-signed';
+  return { ...e, status: 'signed', signedAt: now, updatedAt: now, version: e.version + 1 };
+}
+
+/** The first submitted claim moves a signed encounter to billed; later claims (more lines) change nothing. */
+export function markBilled(e: Encounter, now: Date): Encounter {
+  return e.status === 'signed' ? { ...e, status: 'billed', updatedAt: now, version: e.version + 1 } : e;
 }
 
 /** Only a PARSED request can become an encounter: the parameter type is the gate's output. */
@@ -46,6 +77,7 @@ export function scheduleEncounter(input: CreateEncounterRequest, provider: Provi
     createdBy: provider,
     version: 1,
     labOrderId: null,
+    signedAt: null,
   };
 }
 

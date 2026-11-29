@@ -105,6 +105,7 @@ describe('DTOs are not entities', () => {
       'patientId',
       'reason',
       'scheduledFor',
+      'signedAt', // Ch 14: additive (when the note was signed; null until then)
       'status',
       'updatedAt',
     ]);

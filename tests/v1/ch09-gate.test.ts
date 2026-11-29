@@ -8,6 +8,7 @@
  * syntax), a patient/encounter you may not see reads exactly like a missing one
  * (422 unknown_*, was 403), and POST /claims needs an Idempotency-Key.
  */
+import { signedEncounter } from '../helpers/v1-server.js';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { randomUUID } from 'node:crypto';
 import path from 'node:path';
@@ -120,7 +121,7 @@ describe('POST /encounters', () => {
 });
 
 describe('POST /claims', () => {
-  const newEncounter = async () => (await (await post('/encounters', encounter)).json()).id as string;
+  const newEncounter = () => signedEncounter(base, { prefix: '', body: encounter }); // Ch 14: signed-before-billed
   const claim = (encounterId: string) => ({ encounterId, cptCode: '99213', units: 2, chargeAmountCents: 15_000 });
 
   it('201: totalCents computed from typed values, response DTO only', async () => {

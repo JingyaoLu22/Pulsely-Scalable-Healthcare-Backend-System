@@ -11,7 +11,7 @@ import { randomUUID } from 'node:crypto';
 import { createClearinghouse, type Clearinghouse } from '../../src/v1/clearinghouse.js';
 import type { ClaimId } from '../../src/v1/domain/ids.js';
 import { canonicalJson, IdempotencyStore, requestFingerprint } from '../../src/v1/idempotency.js';
-import { ENCOUNTER, SESSIONS, startV1, type V1Harness } from '../helpers/v1-server.js';
+import { SESSIONS, signedEncounter, startV1, type V1Harness } from '../helpers/v1-server.js';
 
 let h: V1Harness | undefined;
 afterEach(async () => {
@@ -22,12 +22,7 @@ afterEach(async () => {
 async function setup(clearinghouse?: Clearinghouse) {
   const harness = await startV1(clearinghouse ? { clearinghouse } : {});
   h = harness;
-  const res = await fetch(`${harness.base}/encounters`, {
-    method: 'POST',
-    headers: { cookie: SESSIONS.reyes, 'content-type': 'application/json' },
-    body: JSON.stringify(ENCOUNTER),
-  });
-  const encounterId = (await res.json()).id as string;
+  const encounterId = await signedEncounter(harness.base, { prefix: '' }); // Ch 14: signed-before-billed
   const claim = { encounterId, cptCode: '99213', units: 2, chargeAmountCents: 15_000 };
   const submit = (key: string | undefined, body: unknown = claim, cookie: string = SESSIONS.reyes) =>
     fetch(`${harness.base}/claims`, {

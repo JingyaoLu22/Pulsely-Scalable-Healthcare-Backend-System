@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
-# Ch 13 §7 (tradeoffs): what does the framework COST per request? The same v1
-# handlers behind the hand-written node:http dispatch (src/v1/main.ts) vs the
-# Express pipeline (src/express/main.ts): same route, same machine, same load.
+# Ch 13 §7 / Ch 14 §7 (tradeoffs): what does the framework COST per request? The
+# same use cases behind the hand-written node:http dispatch (src/v1/main.ts), the
+# Express pipeline (src/express/main.ts) and NestJS (src/nest/main.ts, Ch 14):
+# same route, same machine, same load.
 # Plain HTTP on loopback, rate limiter off, quiet logs; 3 alternating rounds.
 #
 #   npm run build && bash labs/ch13/transport-bench.sh [path]
@@ -26,4 +27,5 @@ for round in 1 2 3; do
   echo "round $round"
   run node:http dist/src/v1/main.js 3181
   run express dist/src/express/main.js 3182
+  [ "${WITH_NEST:-1}" = 1 ] && run nest dist/src/nest/main.js 3183
 done

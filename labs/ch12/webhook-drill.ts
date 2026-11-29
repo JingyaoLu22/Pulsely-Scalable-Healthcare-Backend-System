@@ -36,7 +36,10 @@ const nowSec = () => Math.floor(Date.now() / 1000);
 // the claims to reconcile, created through the API
 const claims: Array<{ id: ClaimId; truth: 'paid' | 'denied'; amount: number }> = [];
 for (let i = 0; i < N; i++) {
-  const enc = await (await fetch(`${v1.base}/v1/encounters`, { method: 'POST', headers: { cookie, 'content-type': 'application/json' }, body: JSON.stringify({ patientId: 'p-1001', reason: `Visit ${i}`, durationMinutes: 15, scheduledFor: '2026-12-01T09:00:00Z' }) })).json();
+  const created = await fetch(`${v1.base}/v1/encounters`, { method: 'POST', headers: { cookie, 'content-type': 'application/json' }, body: JSON.stringify({ patientId: 'p-1001', reason: `Visit ${i}`, durationMinutes: 15, scheduledFor: '2026-12-01T09:00:00Z' }) });
+  const enc = await created.json();
+  // Ch 14: signed-before-billed
+  await fetch(`${v1.base}/v1/encounters/${enc.id}/signature`, { method: 'POST', headers: { cookie, 'if-match': created.headers.get('etag') ?? '' } });
   const claim = await (await fetch(`${v1.base}/v1/claims`, { method: 'POST', headers: { cookie, 'content-type': 'application/json', 'idempotency-key': randomUUID() }, body: JSON.stringify({ encounterId: enc.id, cptCode: '99213', units: 1, chargeAmountCents: 15_000 }) })).json();
   claims.push({ id: claim.id, truth: rand() < 0.7 ? 'paid' : 'denied', amount: 9_000 + Math.floor(rand() * 5_000) });
 }

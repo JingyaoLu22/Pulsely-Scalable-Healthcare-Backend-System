@@ -6,6 +6,7 @@
 - **Guarded by:** `tests/express/ch13-order.test.ts` (8 order invariants; 8 misorderings, each caught), `tests/express/ch13-pipeline.test.ts`, `tests/express/ch13-async-errors.test.ts`, `tests/v1/contract.test.ts` (OpenAPI conformance on **both** transports)
 - **Evidence:** `docs/chapters/evidence/chapter-13/` (`misorder-drill.txt`, `edge-drill.txt`, `transport-bench.txt`, `async-gotcha.txt`)
 - **Amends:** ADR-006 (implementation: the edge's upstream is now `pulsely-api.internal`), ADR-010 (the problem writer keeps transport-policy headers)
+- **Amended by:** [ADR-014](ADR-014-layering-vs-hexagonal-boundary.md) (Ch 14): the edge now runs the NestJS service; this pipeline remains a conformance-tested transport over the same use cases, and Nest's middleware slot reuses its links (`crossCuttingLinks`)
 
 ## Context
 

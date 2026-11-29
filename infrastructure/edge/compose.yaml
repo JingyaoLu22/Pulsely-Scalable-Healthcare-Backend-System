@@ -1,9 +1,9 @@
 # Pulsely dev EDGE (Ch 6): Envoy (TLS termination, h2/h3, L7 round-robin,
 # active readiness checks) in front of two Pulsely instances that serve the
 # RE-ENCRYPTED internal hop over TLS (ADR-006).
-# Ch 13: the instances are the EXPRESS service (src/express/main.ts: the v1
-# contract, GraphQL, the claim webhook, ops routes and the v0 domain routes,
-# behind one ordered middleware pipeline). Until Ch 12 they ran v0.
+# Ch 14: the instances are the NESTJS service (src/nest/main.ts: feature modules
+# over shared use cases; guards before pipes; the container owns shutdown).
+# Ch 13 ran the Express service here; until Ch 12, v0.
 #
 #   sh infrastructure/edge/certs/make-certs.sh     # once (re-run after Ch 13: new SAN pulsely-api.internal)
 #   npm run build                                  # the service runs from dist/
@@ -23,7 +23,7 @@ networks:
 x-app: &app
   image: node:26-bookworm-slim
   working_dir: /pulsely
-  command: ["node", "dist/src/express/main.js"]
+  command: ["node", "dist/src/nest/main.js"]
   volumes:
     - ../..:/pulsely:ro
     - ./certs/out:/certs:ro

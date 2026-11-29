@@ -93,6 +93,7 @@ distributed (V) → secured and operable (VI) → shipped (VII) → capstone (VI
 ### Ch 14: NestJS, DI & Application Architecture
 - **Book:** Nest feature modules (Patients, Encounters, Scheduling, Claims, Worklist, Alerts, Search + Core); hexagonal `ClaimsModule` with ports and fakes; AuthGuard + `@Roles`, ValidationPipe overposting test; fail-fast ConfigModule; circular-dependency and scope-bubbling drills; **ADR-014**.
 - **Carried in (Ch 13):** v0's chart/vitals/documents/formulary routes join the contract in the Patients module; decide the fate of the two transports (node:http dispatcher, Express pipeline); the hand-wired composition root (`src/v1/bootstrap.ts`) is the DI pain Nest resolves; ADR-013's order maps onto middleware → guards → pipes → handler → filters.
+- **Decided:** NestJS 12.5.0; use cases framework-free in `src/modules/*`, shared by three transports (node:http, Express frozen; Nest behind the edge); Claims hexagonal, the rest plain-layered (ADR-014); explicit `@Inject` everywhere (no `design:paramtypes` under tsx/vitest); zod pipes reading bodies after the guards instead of class-validator; encounter signing added so signed-before-billed is real (contract 1.3.0); `NODE_ENV=production` fail-fast; v0 routes deferred again → Ch 16.
 - **New tech:** NestJS.
 
 ## Part IV: Data & storage (persistence)
@@ -100,9 +101,11 @@ distributed (V) → secured and operable (VI) → shipped (VII) → capstone (VI
 ### Ch 15: Relational Foundations
 - **Book:** `patients`/`claims` DDL + constraint violations; GROUP BY/HAVING, anti-join two ways, CTE; 3VL drill; normalization to 3NF.
 - **New tech:** PostgreSQL (Appendix A lab), `pg`.
+- **Carried in (Ch 14):** decide whether the frozen node:http/Express transports are retired once storage moves; a Postgres `ClaimRepository` adapter behind the Ch 14 port when claims get a table.
 
 ### Ch 16: Data Modeling as a Discipline
 - **Book:** conceptual ER diagram; access-pattern inventory; per-aggregate physical decisions + **ADR-016**; god-table expand/contract refactor; time-modeling drill.
+- **Carried in (Ch 14):** v0's chart/vitals/documents/formulary routes become contract resources (real vitals/documents schema); the encounter workflow (arrived, in-progress, addenda to signed notes); a fee schedule (server-owned charge amounts).
 
 ### Ch 17: Transactions, ACID, Isolation
 - **Book:** failing concurrent `bookSlot` test → fix three ways (atomic UPDATE, FOR UPDATE, optimistic version) with throughput/abort measurements; deadlock 40P01 + lock ordering; write skew under RR vs Serializable; ADR on isolation/concurrency.

@@ -28,6 +28,8 @@ export const PROBLEM_TYPES = {
   'request-timeout': { status: 408, title: 'Request timeout' },
   'slot-unavailable': { status: 409, title: 'Slot unavailable' },
   'idempotency-in-flight': { status: 409, title: 'Request with this Idempotency-Key still in progress' },
+  'encounter-not-signed': { status: 409, title: 'Encounter not signed' }, // Ch 14: signed-before-billed
+  'encounter-signed': { status: 409, title: 'Encounter already signed' }, // Ch 14: a signed note is locked
   'precondition-failed': { status: 412, title: 'Precondition failed' },
   'payload-too-large': { status: 413, title: 'Payload too large' },
   'unsupported-media-type': { status: 415, title: 'Unsupported media type' },

@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# Ch 13: the Express service behind the Ch 6 edge (Envoy, TLS 1.3, re-encrypted
-# hop to app1/app2 as pulsely-api.internal).
+# Ch 13 (reused in Ch 14): whatever service infrastructure/edge/compose.yaml runs
+# (Express in Ch 13, NestJS since Ch 14) behind the Ch 6 edge (Envoy, TLS 1.3,
+# re-encrypted hop to app1/app2 as pulsely-api.internal).
 #
 #   sh infrastructure/edge/certs/make-certs.sh && npm run build
 #   bash labs/ch13/edge-drill.sh
@@ -36,7 +37,7 @@ probe() { # label, curl args...
   printf '  %-44s %s\n' "$label" "$("${CURL[@]}" -o /dev/null -w '%{http_version} %{response_code} %{content_type}' "$@")"
 }
 
-echo "################ 1. the Express pipeline through the edge"
+echo "################ 1. the service's pipeline through the edge ($(grep -oE 'dist/src/[a-z0-9]+/main.js' infrastructure/edge/compose.yaml))"
 PULSELY_RATE_LIMIT=1 up
 probe 'GET /v1/appointment-slots (public)'          "$BASE/v1/appointment-slots"
 probe 'GET /v1/patients (no session)'               "$BASE/v1/patients"
@@ -48,6 +49,7 @@ probe 'OPTIONS /v1/encounters (preflight, allowed)' -X OPTIONS -H 'origin: https
 probe 'GET /graphql'                                "$BASE/graphql"
 probe 'GET /healthz (v0 route, delegated)'          "$BASE/healthz"
 probe 'GET /reference/formulary (v0 route)'         "$BASE/reference/formulary"
+probe 'POST /v1/claims, unsigned encounter'         -X POST -H "$REYES" -H 'content-type: application/json' -H "idempotency-key: drill-$RANDOM-$RANDOM" --data '{"encounterId":"01a1f82f-1e80-7000-8000-000000000000","cptCode":"99213","units":1,"chargeAmountCents":15000}' "$BASE/v1/claims"
 echo "  response headers on the 401 (security + correlation survive the problem writer; HSTS once, from the edge):"
 "${CURL[@]}" -D - -o /dev/null "$BASE/v1/patients" | tr -d '\r' | grep -iE '^(content-type|x-request-id|content-security-policy|x-content-type-options|x-frame-options|strict-transport-security|ratelimit-limit|server|x-powered-by):' | sed 's/^/    /'
 rid=$("${CURL[@]}" -D - -o /dev/null -H 'x-request-id: client-chosen' "$BASE/v1/patients" | tr -d '\r' | grep -i '^x-request-id:' | cut -d' ' -f2)

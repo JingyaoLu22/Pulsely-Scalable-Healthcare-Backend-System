@@ -108,6 +108,8 @@ describe('the tripwire on Pulsely itself (book §5: "a STATUS, not a timeout")',
   it('a rejection after an await inside POST /v1/claims becomes a 500 problem+json, with no stack in the body', async () => {
     const enc = await request(app).post('/v1/encounters').set('cookie', SESSIONS.reyes).send(ENCOUNTER).timeout(2000);
     expect(enc.status).toBe(201);
+    const signed = await request(app).post(`/v1/encounters/${enc.body.id}/signature`).set('cookie', SESSIONS.reyes).set('if-match', String(enc.headers.etag));
+    expect(signed.status).toBe(200); // Ch 14: signed-before-billed, so the claim reaches the (failing) clearinghouse
     const r = await request(app)
       .post('/v1/claims')
       .set('cookie', SESSIONS.reyes)

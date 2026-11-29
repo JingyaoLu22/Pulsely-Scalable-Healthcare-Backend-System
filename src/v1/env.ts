@@ -104,10 +104,26 @@ export const EnvSchema = z.object({
     )
     .pipe(z.array(z.url({ protocol: /^https?$/ }).refine((u) => URL.canParse(u) && new URL(u).origin === u, 'must be a bare origin (scheme://host[:port])'))),
   UV_THREADPOOL_SIZE: int(4).pipe(z.number().min(1).max(1024)),
+  // Ch 14: production turns "warn at boot" into "refuse to boot" (see the superRefine below).
+  NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
 })
   .refine((e) => Boolean(e.PULSELY_TLS_CERT_FILE) === Boolean(e.PULSELY_TLS_KEY_FILE), {
     path: ['PULSELY_TLS_CERT_FILE'],
     message: 'set PULSELY_TLS_CERT_FILE and PULSELY_TLS_KEY_FILE together (or neither)',
+  })
+  // Ch 14 Ex 4 (fail at boot, not under load): in production, what development only WARNS
+  // about is fatal. Each of these would otherwise surface later, on one route, as a 4xx/5xx.
+  .superRefine((e, ctx) => {
+    if (e.NODE_ENV !== 'production') return;
+    const fail = (key: string, why: string) => ctx.addIssue({ code: 'custom', path: [key], message: `${why} (NODE_ENV=production)` });
+    if (!e.PULSELY_CURSOR_SECRET) fail('PULSELY_CURSOR_SECRET', 'required: a per-process secret makes every instance reject the others\' cursors');
+    if (!e.PULSELY_CLEARINGHOUSE_WEBHOOK_SECRET) fail('PULSELY_CLEARINGHOUSE_WEBHOOK_SECRET', 'required: without it the claim webhook answers 503 to the payer');
+    if (!e.PULSELY_RATE_LIMIT) fail('PULSELY_RATE_LIMIT', 'must be 1: rate limiting cannot be switched off');
+    if (e.PULSELY_GRAPHQL_MODE !== 'production') fail('PULSELY_GRAPHQL_MODE', 'must be production: free-form queries and introspection are refused');
+    if (e.PULSELY_LAB_ROUTES) fail('PULSELY_LAB_ROUTES', 'lab routes are never served');
+    if (e.PULSELY_LAB_LEAK !== 'none') fail('PULSELY_LAB_LEAK', 'must be none');
+    if (e.PULSELY_LAB_REASON_GATE !== 'safe') fail('PULSELY_LAB_REASON_GATE', 'must be safe');
+    if (e.PULSELY_LAB_GRAPHQL_LOADERS !== 'request') fail('PULSELY_LAB_GRAPHQL_LOADERS', 'must be request');
   });
 export type Config = z.output<typeof EnvSchema>;
 

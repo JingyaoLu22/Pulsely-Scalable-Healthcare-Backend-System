@@ -77,11 +77,17 @@ import type { OrdersClient } from './orders-client.js';
 import { ClaimWebhookInbox, type WebhookSecrets } from './webhooks.js';
 import { InProcessBuckets, RateLimiter, rateLimitHeaders, type Tier } from './rate-limit.js';
 import { contractRouter, naiveSubmitClaim, type ResourceDeps } from './resources.js';
+import { composeServices, type AppServices } from '../modules/compose.js';
+import { claimsProblem } from '../modules/claims/http/problems.js';
 import { Router, type RouteMatch, type RouteMeta } from './router.js';
 
 export { PANEL_MODES, type PanelMode } from './env.js';
 
 export interface V1Options {
+  /** Ch 14: the deprecated-field usage tracker, shared with the Nest controllers. Absent: a new one. */
+  deprecations?: DeprecationTracker;
+  /** Ch 14: the use cases, built elsewhere (the Nest container). Absent: hand-wired here (composeServices). */
+  services?: AppServices;
   store: Store;
   lifecycle: AppLifecycle;
   appOptions?: AppOptions;
@@ -194,13 +200,15 @@ export function createV1(o: V1Options): { handler: (req: IncomingMessage, res: S
   const chartCache = new LruCache<string, Buffer>(o.chartCacheEntries); // the bounded fix
   const exportMaxConcurrent = o.exportMaxConcurrent ?? 4;
   let activeExports = 0;
+  const clinical = o.clinical ?? createClinicalStore();
   const deps: ResourceDeps = {
     store: o.store,
-    clinical: o.clinical ?? createClinicalStore(),
+    clinical,
     idempotency: o.idempotency ?? new IdempotencyStore(),
-    clearinghouse: o.clearinghouse ?? createClearinghouse(),
+    // Ch 14: the use cases, hand-wired (the Nest service builds the same graph with a container)
+    services: o.services ?? composeServices({ store: o.store, clinical, clearinghouse: o.clearinghouse ?? createClearinghouse(), log: o.log }),
     cursors: o.cursors ?? CursorCodec.ephemeral(),
-    deprecations: new DeprecationTracker(),
+    deprecations: o.deprecations ?? new DeprecationTracker(),
     webhooks: undefined,
     maxBodyBytes: o.maxBodyBytes,
     reasonGate: o.reasonGate ?? 'safe',
@@ -288,7 +296,8 @@ export function createV1(o: V1Options): { handler: (req: IncomingMessage, res: S
    *   anything else → a generic 500. The stack goes to the LOG under the request
    *   id; the client gets the id and nothing about our internals.
    */
-  function fail(res: ServerResponse, err: unknown, requestId: string, route: string): void {
+  function fail(res: ServerResponse, thrown: unknown, requestId: string, route: string): void {
+    const err = claimsProblem(thrown) ?? thrown; // Ch 14: a Claims domain error is a known outcome, mapped in ONE table
     const known = err instanceof ProblemError;
     if (!known || err.status >= 500) o.log(contextLine(`[error] ${route} ${errorStack(err)}`));
     if (!res.headersSent) return writeProblem(res, known ? err : new ProblemError('internal', 'An unexpected error occurred.'), requestId);

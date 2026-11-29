@@ -101,19 +101,18 @@ function bodyParserProblem(err: unknown): ProblemError | undefined {
   return new ProblemError(type, type === 'payload-too-large' ? 'body exceeds the size limit' : 'the request body could not be read');
 }
 
-export function createExpressApp(o: V1Options, x: ExpressAppOptions = {}): { app: express.Express; services: V1Services } {
-  const { services } = createV1(o);
-  const { contract, ops } = services;
-  const app = express();
-  app.disable('x-powered-by');
-  app.set('etag', false); // validators are ours (encounter versions), never a hash of whatever we sent
-  app.set('query parser', false); // handlers parse the URL themselves (schemas); qs would only add attack surface
+/** Per-request accessors for the other pipelines (Ch 14: Nest's guards and filter use them). */
+export const requestIdOf = (req: IncomingMessage): string => state(req).requestId;
+export const setRouteLabel = (req: IncomingMessage, label: string): void => {
+  const s = states.get(req);
+  if (s) s.label = label;
+};
 
-  /** Which contract path a request addresses, and whether it came in versioned. */
-  const contractPath = (path: string) => (path.startsWith('/v1/') ? { versioned: true, path: path.slice(3) } : { versioned: false, path });
-  const ownsBody = (req: Request) => req.path === '/graphql' || contract.templateFor(contractPath(req.path).path) !== undefined;
-
-  // ── the links ──────────────────────────────────────────────────────────────
+/**
+ * The cross-cutting links that run on the RAW request, before any route is known
+ * (Ch 13). Ch 14: Nest's middleware slot runs these same functions.
+ */
+export function crossCuttingLinks(o: V1Options, services: V1Services, x: Pick<ExpressAppOptions, 'corsOrigins'> = {}) {
   const requestContext: RequestHandler = (req, res, next) => {
     const inbound = String(req.headers['x-request-id'] ?? '');
     const requestId = REQUEST_ID.test(inbound) ? inbound : randomUUID();
@@ -139,6 +138,37 @@ export function createExpressApp(o: V1Options, x: ExpressAppOptions = {}): { app
     maxAge: 600,
   });
 
+  const accessLog: RequestHandler = (req, res, next) => {
+    const started = performance.now();
+    const s = state(req);
+    res.once('finish', () => {
+      services.count(s.label, res.statusCode);
+      o.log(contextLine(`[req] ${req.method} ${req.originalUrl} → ${res.statusCode} ${(performance.now() - started).toFixed(1)}ms`));
+    });
+    next();
+  };
+
+  return { requestContext, securityHeaders, cors: corsLink, accessLog };
+}
+
+export function createExpressApp(o: V1Options, x: ExpressAppOptions = {}): { app: express.Express; services: V1Services } {
+  const { services } = createV1(o);
+  const { contract, ops } = services;
+  const app = express();
+  app.disable('x-powered-by');
+  app.set('etag', false); // validators are ours (encounter versions), never a hash of whatever we sent
+  app.set('query parser', false); // handlers parse the URL themselves (schemas); qs would only add attack surface
+
+  const { requestContext, securityHeaders, cors: corsLink, accessLog } = crossCuttingLinks(o, services, x);
+
+  /** Which contract path a request addresses, and whether it came in versioned. */
+  const contractPath = (path: string) => (path.startsWith('/v1/') ? { versioned: true, path: path.slice(3) } : { versioned: false, path });
+  const ownsBody = (req: Request) => req.path === '/graphql' || contract.templateFor(contractPath(req.path).path) !== undefined;
+
+  // ── the links ──────────────────────────────────────────────────────────────
+
+
+
   const rateLimit: RequestHandler = (req, res, next) => {
     let match;
     try {
@@ -150,15 +180,6 @@ export function createExpressApp(o: V1Options, x: ExpressAppOptions = {}): { app
     next();
   };
 
-  const accessLog: RequestHandler = (req, res, next) => {
-    const started = performance.now();
-    const s = state(req);
-    res.once('finish', () => {
-      services.count(s.label, res.statusCode);
-      o.log(contextLine(`[req] ${req.method} ${req.originalUrl} → ${res.statusCode} ${(performance.now() - started).toFixed(1)}ms`));
-    });
-    next();
-  };
 
   const raw = express.raw({ type: () => true, limit: o.maxBodyBytes });
   const bodyParser: RequestHandler = (req, res, next) => {

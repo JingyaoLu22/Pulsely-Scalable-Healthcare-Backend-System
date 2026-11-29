@@ -91,6 +91,8 @@ export interface EncounterResponse {
   status: Encounter['status'];
   createdAt: string;
   updatedAt: string;
+  /** Ch 14: when the rendering provider signed the note; null while unsigned. */
+  signedAt: string | null;
 }
 
 /** Explicit mapping: a field added to the entity (createdBy, version, providerId…) does NOT leak by default. */
@@ -106,5 +108,6 @@ export function toEncounterResponse(e: Encounter): EncounterResponse {
     status: e.status,
     createdAt: e.createdAt.toISOString(),
     updatedAt: e.updatedAt.toISOString(),
+    signedAt: e.signedAt ? e.signedAt.toISOString() : null, // Ch 14 (additive)
   };
 }

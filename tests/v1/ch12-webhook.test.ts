@@ -9,7 +9,7 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import { createClinicalStore, type ClinicalStore } from '../../src/v1/clinical-store.js';
 import type { ClaimId } from '../../src/v1/domain/ids.js';
 import { ClaimWebhookInbox, sign, signatureHeader, verifySignature } from '../../src/v1/webhooks.js';
-import { ENCOUNTER, SESSIONS, startV1, type V1Harness } from '../helpers/v1-server.js';
+import { SESSIONS, signedEncounter, startV1, type V1Harness } from '../helpers/v1-server.js';
 
 const CURRENT = randomBytes(32).toString('hex');
 const PREVIOUS = randomBytes(32).toString('hex');
@@ -27,7 +27,7 @@ afterAll(() => h.close());
 
 /** A real claim, created through the API (so the webhook has something to reconcile). */
 async function newClaim(): Promise<ClaimId> {
-  const enc = await (await fetch(`${h.base}/v1/encounters`, { method: 'POST', headers: { cookie: SESSIONS.reyes, 'content-type': 'application/json' }, body: JSON.stringify(ENCOUNTER) })).json();
+  const enc = { id: await signedEncounter(h.base) }; // Ch 14: signed-before-billed
   const claim = await (
     await fetch(`${h.base}/v1/claims`, {
       method: 'POST',

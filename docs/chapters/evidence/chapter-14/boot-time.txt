@@ -1,0 +1,4 @@
+boot time (spawn → listening), compiled, node v26.5.0, 7 runs each
+  node:http  median 150 ms  (min 145, max 179)
+  express    median 171 ms  (min 160, max 316)
+  nest       median 286 ms  (min 267, max 361)

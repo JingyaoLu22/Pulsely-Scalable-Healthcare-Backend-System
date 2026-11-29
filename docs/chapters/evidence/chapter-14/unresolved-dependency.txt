@@ -1,0 +1,4 @@
+[Nest] 50100  - 11/29/2026, 9:20:00 PM   ERROR [ExceptionHandler] UnknownDependenciesException [Error]: Nest can't resolve dependencies of the Symbol(Kernel) (Symbol(V1Options), PatientsService, SearchService, EncountersService, ?, OrdersService, AlertsService, ClaimService). Please make sure that the argument SchedulingService at index [4] is available in the PlatformModule module.
+
+Potential solutions:
+- Is PlatformModule a valid NestJS module?

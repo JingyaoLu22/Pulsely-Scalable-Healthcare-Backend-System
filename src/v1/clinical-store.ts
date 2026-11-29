@@ -66,6 +66,7 @@ export function seedWorklist(orders: readonly Order[]): Encounter[] {
         createdBy: ProviderIdSchema.parse(lab.orderedBy),
         version: 1,
         labOrderId: lab.id,
+        signedAt: null,
       });
     });
   }

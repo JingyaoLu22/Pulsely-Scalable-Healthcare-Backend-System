@@ -30,6 +30,7 @@ import { BookSlotRequest } from '../../src/v1/contracts/scheduling.js';
 import { CursorCodec } from '../../src/v1/cursor.js';
 import { DeprecationTracker } from '../../src/v1/deprecations.js';
 import { IdempotencyStore } from '../../src/v1/idempotency.js';
+import { composeServices } from '../../src/modules/compose.js';
 import { contractRouter } from '../../src/v1/resources.js';
 import { InProcessBuckets, RateLimiter, type BucketStore, type RatePolicy } from '../../src/v1/rate-limit.js';
 import { signatureHeader } from '../../src/v1/webhooks.js';
@@ -177,7 +178,7 @@ function suite(transport: Transport): void {
         store: createStore(),
         clinical: createClinicalStore(),
         idempotency: new IdempotencyStore(),
-        clearinghouse: createClearinghouse(0),
+        services: composeServices({ store: createStore(), clinical: createClinicalStore(), clearinghouse: createClearinghouse(0) }),
         cursors: CursorCodec.ephemeral(),
         deprecations: new DeprecationTracker(),
         webhooks: undefined,
@@ -235,6 +236,21 @@ function suite(transport: Transport): void {
       await call('PUT', '/encounters/{encounterId}', one, { cookie: R, rawBody: 'x', headers: { 'if-match': '"v2"', 'content-type': 'text/plain' } }); // 415
       await call('PUT', '/encounters/{encounterId}', one, { cookie: R, body: { ...edit, status: 'signed' }, headers: { 'if-match': '"v2"' } }); // 422
       await call('PUT', '/encounters/{encounterId}', one, { cookie: R, body: edit }); // 428
+
+      // signing (1.3.0): you sign the version you read; signed-before-billed; a signed note is locked
+      const S = '/encounters/{encounterId}/signature';
+      const sig = `/encounters/${enc}/signature`;
+      await call('POST', '/claims', '/claims', { cookie: R, body: { encounterId: enc, cptCode: '99213', units: 1, chargeAmountCents: 9_000 }, headers: { 'idempotency-key': randomUUID() } }); // 409 not signed
+      await call('POST', S, sig, { headers: { 'if-match': '"v2"' } }); // 401
+      await call('POST', S, sig, { cookie: SESSIONS.okafor, headers: { 'if-match': '"v2"' } }); // 404
+      await call('POST', S, sig, { cookie: R, headers: { 'if-match': '"v2"', ...html } }); // 406
+      await call('POST', S, sig, { cookie: R }); // 428
+      await call('POST', S, sig, { cookie: R, headers: { 'if-match': '"v1"' } }); // 412
+      await call('POST', S, sig, { cookie: SESSIONS.nakamura, headers: { 'if-match': '"v2"' } }); // 403: covering, not the rendering provider
+      await call('POST', S, sig, { cookie: R, headers: { 'if-match': '"v2"' } }); // 200 → v3
+      await call('POST', S, sig, { cookie: R, headers: { 'if-match': '"v2"' } }); // 200: the lost-response retry (already applied)
+      await call('POST', S, sig, { cookie: R, headers: { 'if-match': '"v3"' } }); // 409: already signed
+      await call('PUT', '/encounters/{encounterId}', one, { cookie: R, body: { ...edit, noteContent: 'edited after signing' }, headers: { 'if-match': '"v3"' } }); // 409 locked
 
       // appointment slots
       await call('GET', '/appointment-slots', '/appointment-slots?providerId=c-reyes&available=true&limit=3');
@@ -338,6 +354,7 @@ function suite(transport: Transport): void {
         ['POST', '/encounters', '/encounters'],
         ['GET', '/encounters/{encounterId}', `/encounters/${ID}`],
         ['PUT', '/encounters/{encounterId}', `/encounters/${ID}`],
+        ['POST', '/encounters/{encounterId}/signature', `/encounters/${ID}/signature`],
         ['GET', '/appointment-slots', '/appointment-slots'],
         ['GET', '/appointment-slots/{slotId}', '/appointment-slots/slot-0001'],
         ['GET', '/appointment-slots/{slotId}/booking', '/appointment-slots/slot-0001/booking'],
@@ -385,4 +402,4 @@ function suite(transport: Transport): void {
   });
 }
 
-for (const transport of ['node', 'express'] as const) describe(transport, () => suite(transport));
+for (const transport of ['node', 'express', 'nest'] as const) describe(transport, () => suite(transport));

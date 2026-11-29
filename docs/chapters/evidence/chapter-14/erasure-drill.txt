@@ -1,0 +1,6 @@
+erasure drill · tsx (esbuild) · @nestjs/core 12.5.0
+
+  design:paramtypes on ByTypeController: undefined
+  the app booted: true
+  A. injection by type     GET /by-type  → 500 {"statusCode":500,"message":"Internal server error"}
+  B. explicit @Inject      GET /by-token → 200 {"now":42}

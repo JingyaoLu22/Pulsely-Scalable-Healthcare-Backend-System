@@ -14,6 +14,9 @@
     "forceConsistentCasingInFileNames": true,
     "verbatimModuleSyntax": true,
     "types": ["node"],
+    // Ch 14: NestJS uses legacy (TS "experimental") decorators. emitDecoratorMetadata is
+    // deliberately OFF: tsx/esbuild cannot emit it, so every injection is explicit (@Inject).
+    "experimentalDecorators": true,
     "noEmit": true
   },
   "include": ["src", "labs", "tests"]

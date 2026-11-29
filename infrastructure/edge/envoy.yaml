@@ -1,6 +1,6 @@
 # Pulsely dev EDGE (Ch 6 increment): Envoy as the TLS-terminating reverse
 # proxy and L7 load balancer in front of two Pulsely instances (v0 until Ch 12;
-# the Express service since Ch 13).
+# the Express service in Ch 13; the NestJS service since Ch 14).
 #
 #   client ──TLS 1.3 / h2 (ALPN) ──▶ edge:8443 ──TLS (re-encrypted) / HTTP/1.1──▶ app1:3443
 #          ──QUIC / h3 ───────────▶ edge:8443/udp                                ╲─▶ app2:3443

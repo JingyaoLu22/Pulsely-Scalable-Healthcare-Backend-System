@@ -1,0 +1,11 @@
+cycle drill · @nestjs/core 12.5.0
+
+A1. Claims ⇄ Encounters, symbol tokens → Nest refuses to build the graph
+     Cannot convert a Symbol value to a string   ← Nest's own message crashed
+A2. Claims ⇄ Encounters, string tokens → Nest refuses to build the graph
+     A circular dependency has been detected inside "EncounterRecords". Please, make sure that each side of a bidirectional relationships are decorated with "forwardRef()". Note that circular relationships between custom providers (e.g., factories) are not supported since functions cannot be called more than once.
+B. Claims ⇄ Encounters, class tokens   → ReferenceError (before Nest runs)
+     Cannot access 'Billing' before initialization
+C. bandage: forwardRef on both sides   → boots
+     a constructor that touches its forwardRef'd dependency sees: TypeError: Cannot read properties of undefined (reading 'status')
+D. fix: Claims owns an EncounterLedger port; Encounters imports nothing of Claims → boots

@@ -8,6 +8,12 @@
  * idempotency sweeper, the cursor secret, rate limiter, orders gRPC channel,
  * webhook secrets, optional TLS, the ADR-008 lifecycle and its closers, signals.
  * An entry point supplies only its name and, optionally, the request listener.
+ *
+ * Ch 14: split in two. `buildRuntime(config)` builds the runtime pieces and lists
+ * their closers (no globals, no signals, no listen): the Nest service's CoreModule
+ * calls it from a `useFactory` and lets the container own shutdown. `boot()` is the
+ * hand-wired entry (node:http, Express): parse → buildRuntime → server → ADR-008 →
+ * signals → listen.
  */
 import type http from 'node:http';
 import fs from 'node:fs';
@@ -40,28 +46,50 @@ export interface Entry {
   listener?: (options: V1ServerOptions, config: Config) => http.RequestListener;
 }
 
-export function boot(entry: Entry): void {
-  let config: Config;
-  try {
-    config = parseEnv(process.env);
-  } catch (err) {
-    console.error(`[config] ${err instanceof EnvError ? err.message : errorMessage(err)}`);
-    process.exit(78); // EX_CONFIG: refuse to take traffic with a configuration we can't trust
-  }
-  const c = config;
+export interface Closer {
+  name: string;
+  close: () => Promise<unknown>;
+}
 
-  /** Synthetic charts: explicit env, else found from src/v1 (tsx), dist/src/v1 (compiled), or the CWD. */
-  function findChartsDir(): string {
-    const here = path.dirname(fileURLToPath(import.meta.url));
-    const candidates = [
-      c.PULSELY_CHARTS_DIR,
-      path.resolve(here, '../../data/synthetic/charts'),
-      path.resolve(here, '../../../data/synthetic/charts'),
-      path.resolve(process.cwd(), 'data/synthetic/charts'),
-    ].filter((x): x is string => Boolean(x));
-    const found = candidates.find((x) => fs.existsSync(x));
-    if (!found) throw new Error(`synthetic charts directory not found (tried ${candidates.join(', ')})`);
-    return found;
+export interface Runtime {
+  config: Config;
+  options: V1ServerOptions;
+  /** What to close after the last request, in order (ADR-008). */
+  closers: Closer[];
+  /** The lifecycle exists only once the server does: readiness and work tracking are wired late. */
+  attachLifecycle(l: Lifecycle): void;
+  /** Lines that are printed even when PULSELY_QUIET=1 (lifecycle, warnings). */
+  always: (line: string) => void;
+  hasDb: boolean;
+}
+
+/** Synthetic charts: explicit env, else found from src/v1 (tsx), dist/src/v1 (compiled), or the CWD. */
+function findChartsDir(c: Config): string {
+  const here = path.dirname(fileURLToPath(import.meta.url));
+  const candidates = [
+    c.PULSELY_CHARTS_DIR,
+    path.resolve(here, '../../data/synthetic/charts'),
+    path.resolve(here, '../../../data/synthetic/charts'),
+    path.resolve(process.cwd(), 'data/synthetic/charts'),
+  ].filter((x): x is string => Boolean(x));
+  const found = candidates.find((x) => fs.existsSync(x));
+  if (!found) throw new Error(`synthetic charts directory not found (tried ${candidates.join(', ')})`);
+  return found;
+}
+
+/**
+ * Build everything the service needs from a PARSED config. Throws EnvError when a
+ * configured file can't be read (TLS material is configuration too: EX_CONFIG, not a stack trace).
+ */
+export function buildRuntime(c: Config): Runtime {
+  // TLS first: nothing else is built (no pool, no timer) if the config is unusable
+  let tls: V1ServerOptions['tls'];
+  if (c.PULSELY_TLS_CERT_FILE && c.PULSELY_TLS_KEY_FILE) {
+    try {
+      tls = { cert: fs.readFileSync(c.PULSELY_TLS_CERT_FILE), key: fs.readFileSync(c.PULSELY_TLS_KEY_FILE) };
+    } catch (err) {
+      throw new EnvError([`TLS: ${errorMessage(err)}`]);
+    }
   }
 
   const log = c.PULSELY_QUIET ? () => {} : (line: string) => console.log(line);
@@ -72,7 +100,7 @@ export function boot(entry: Entry): void {
   const getCpuPool = () => (cpuPool ??= createCpuPool({ rankPanelSync, analyzeBundle }, { maxThreads: c.PULSELY_CPU_THREADS, maxQueue: c.PULSELY_CPU_QUEUE }));
   const getProcessPool = () => (processPool ??= createProcessPool(rankPanelSync, c.PULSELY_PANEL_POOL_SIZE));
 
-  // Postgres pool: sized to what the DATABASE can take, not to the app's appetite (Ch 8 §5).
+  // Postgres pool: sized to what the DATABASE can take, not to the app's appetite (Ch 8 §5). ONE per process.
   const db = c.DATABASE_URL ? new pg.Pool({ connectionString: c.DATABASE_URL, max: c.PULSELY_DB_POOL_MAX, connectionTimeoutMillis: 5_000 }) : undefined;
   db?.on('error', (err) => always(`[db] idle client error: ${err.message}`));
 
@@ -111,21 +139,10 @@ export function boot(entry: Entry): void {
   if (c.PULSELY_LAB_GRAPHQL_LOADERS !== 'request') always(`[WARNING] PULSELY_LAB_GRAPHQL_LOADERS=${c.PULSELY_LAB_GRAPHQL_LOADERS}: GraphQL loaders are deliberately wrong (lab only)`);
 
   let lifecycleRef: Lifecycle | undefined;
-  // TLS material is configuration too: unreadable files are EX_CONFIG, not a stack trace.
-  let tls: V1ServerOptions['tls'];
-  if (c.PULSELY_TLS_CERT_FILE && c.PULSELY_TLS_KEY_FILE) {
-    try {
-      tls = { cert: fs.readFileSync(c.PULSELY_TLS_CERT_FILE), key: fs.readFileSync(c.PULSELY_TLS_KEY_FILE) };
-    } catch (err) {
-      console.error(`[config] TLS: ${errorMessage(err)}`);
-      process.exit(78);
-    }
-  }
-
   const options: V1ServerOptions = {
     store: createStore(),
     lifecycle: { isReady: () => lifecycleRef?.isReady() ?? true, track: (work) => lifecycleRef?.track(work) },
-    chartsDir: findChartsDir(),
+    chartsDir: findChartsDir(c),
     lag: createLoopLagMonitor(10),
     panelIterations: c.PULSELY_PANEL_ITERATIONS,
     defaultPanelMode: c.PULSELY_PANEL_MODE,
@@ -167,13 +184,9 @@ export function boot(entry: Entry): void {
     log,
     ...(tls ? { tls } : {}),
   };
-  const server = createV1Server(options, entry.listener?.(options, c));
-
-  const lifecycle = createLifecycle({
-    server,
-    readinessDelayMs: c.PULSELY_READINESS_DRAIN_DELAY_MS,
-    drainDeadlineMs: c.PULSELY_DRAIN_DEADLINE_MS,
-    killGraceMs: c.PULSELY_KILL_GRACE_MS,
+  return {
+    config: c,
+    options,
     closers: [
       { name: 'idempotency sweeper', close: async () => clearInterval(sweeper) },
       { name: 'orders gRPC channel', close: async () => orders?.close() },
@@ -181,30 +194,66 @@ export function boot(entry: Entry): void {
       { name: 'process pool', close: async () => processPool?.close() },
       { name: 'postgres pool', close: async () => db?.end() },
     ],
-    log: always,
-  });
-  lifecycleRef = lifecycle;
+    attachLifecycle: (l) => void (lifecycleRef = l),
+    always,
+    hasDb: Boolean(db),
+  };
+}
+
+/** SIGTERM/SIGINT → the ADR-008 drain; SIGUSR2 → a heap snapshot (Ch 8 Ex 3). */
+export function installSignals(lifecycle: Lifecycle, rt: Pick<Runtime, 'config' | 'always'>): void {
   process.on('SIGTERM', () => lifecycle.shutdown('SIGTERM'));
   process.on('SIGINT', () => lifecycle.shutdown('SIGINT'));
-
-  // Heap snapshot on demand (Ch 8 Ex 3). It photographs EVERYTHING live, PHI
-  // included, so it is written owner-only into a private directory.
+  // Heap snapshot on demand. It photographs EVERYTHING live, PHI included, so it is
+  // written owner-only into a private directory.
   process.on('SIGUSR2', () => {
-    const dir = c.PULSELY_HEAP_DIR ?? path.join(os.tmpdir(), 'pulsely-heap');
+    const dir = rt.config.PULSELY_HEAP_DIR ?? path.join(os.tmpdir(), 'pulsely-heap');
     fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
     const file = v8.writeHeapSnapshot(path.join(dir, `pulsely-${process.pid}-${Date.now()}.heapsnapshot`));
     fs.chmodSync(file, 0o600);
     const m = process.memoryUsage();
-    always(
+    rt.always(
       `[heap-snapshot] ${file} rssKB=${Math.round(m.rss / 1024)} heapUsedKB=${Math.round(m.heapUsed / 1024)} externalKB=${Math.round(m.external / 1024)} arrayBuffersKB=${Math.round(m.arrayBuffers / 1024)}`,
     );
   });
+}
 
-  server.listen(c.PORT, c.HOST, () => {
-    const address = server.address();
-    const bound = typeof address === 'object' && address !== null ? address.port : c.PORT; // PORT=0 → an ephemeral port
-    always(
-      `${entry.name} listening on ${c.HOST}:${bound}${options.tls ? ' (TLS)' : ''} pid=${process.pid} panel=${c.PULSELY_PANEL_MODE} db=${db ? 'yes' : 'no'} UV_THREADPOOL_SIZE=${c.UV_THREADPOOL_SIZE}`,
-    );
+/** Parse the environment or exit 78 (EX_CONFIG): refuse to take traffic with a configuration we can't trust. */
+export function configOrExit(env: NodeJS.ProcessEnv = process.env): Config {
+  try {
+    return parseEnv(env);
+  } catch (err) {
+    console.error(`[config] ${err instanceof EnvError ? err.message : errorMessage(err)}`);
+    process.exit(78);
+  }
+}
+
+export function listeningLine(name: string, rt: Runtime, server: http.Server): string {
+  const c = rt.config;
+  const address = server.address();
+  const bound = typeof address === 'object' && address !== null ? address.port : c.PORT; // PORT=0 → an ephemeral port
+  return `${name} listening on ${c.HOST}:${bound}${rt.options.tls ? ' (TLS)' : ''} pid=${process.pid} panel=${c.PULSELY_PANEL_MODE} db=${rt.hasDb ? 'yes' : 'no'} UV_THREADPOOL_SIZE=${c.UV_THREADPOOL_SIZE}`;
+}
+
+export function boot(entry: Entry): void {
+  const c = configOrExit();
+  let rt: Runtime;
+  try {
+    rt = buildRuntime(c);
+  } catch (err) {
+    console.error(`[config] ${err instanceof EnvError ? err.message : errorMessage(err)}`);
+    process.exit(78);
+  }
+  const server = createV1Server(rt.options, entry.listener?.(rt.options, c));
+  const lifecycle = createLifecycle({
+    server,
+    readinessDelayMs: c.PULSELY_READINESS_DRAIN_DELAY_MS,
+    drainDeadlineMs: c.PULSELY_DRAIN_DEADLINE_MS,
+    killGraceMs: c.PULSELY_KILL_GRACE_MS,
+    closers: rt.closers,
+    log: rt.always,
   });
+  rt.attachLifecycle(lifecycle);
+  installSignals(lifecycle, rt);
+  server.listen(c.PORT, c.HOST, () => rt.always(listeningLine(entry.name, rt, server)));
 }
