@@ -38,6 +38,8 @@ import { IdempotencyStore } from './idempotency.js';
 import { createV1Server, type V1ServerOptions } from './server.js';
 import { analyzeBundle } from './tasks.js';
 import { createStore } from '../v0/store.js';
+import { createPool as createDbPool } from '../db/pool.js';
+import { ensureSchedulingReferenceData, PostgresSlotStore } from '../modules/scheduling/postgres-slot-store.js';
 
 export interface Entry {
   /** printed in the "listening" line */
@@ -138,9 +140,28 @@ export function buildRuntime(c: Config): Runtime {
   if (c.PULSELY_GRAPHQL_MODE !== 'production') always('[WARNING] PULSELY_GRAPHQL_MODE=development: free-form GraphQL queries and introspection are allowed');
   if (c.PULSELY_LAB_GRAPHQL_LOADERS !== 'request') always(`[WARNING] PULSELY_LAB_GRAPHQL_LOADERS=${c.PULSELY_LAB_GRAPHQL_LOADERS}: GraphQL loaders are deliberately wrong (lab only)`);
 
+  // Ch 17: the scheduling port on Postgres (ADR-017): correct across instances, unlike memory
+  const directory = createStore();
+  let schedulingPool: pg.Pool | undefined;
+  let slotStore: PostgresSlotStore | undefined;
+  if (c.PULSELY_SCHEDULING_STORE === 'postgres' && c.DATABASE_URL) {
+    const sp = createDbPool(c.DATABASE_URL, c.PULSELY_DB_POOL_MAX, { searchPath: c.PULSELY_DB_SCHEMA });
+    sp.on('error', (err) => always(`[db] scheduling pool idle client error: ${err.message}`));
+    const ready = (async () => {
+      const applied = await sp.query("SELECT 1 FROM schema_migrations WHERE version = '0008_appointments_and_on_call'").catch(() => ({ rowCount: 0 }));
+      if (!applied.rowCount) throw new Error(`schema ${c.PULSELY_DB_SCHEMA} is not migrated to 0008: run \`npm run db:migrate\``);
+      await ensureSchedulingReferenceData(sp, directory);
+    })();
+    ready.catch((err: unknown) => always(`[scheduling] postgres store unavailable: ${errorMessage(err)}`)); // each call re-surfaces it as a 500
+    schedulingPool = sp;
+    slotStore = new PostgresSlotStore(sp, ready);
+  }
+  always(`[scheduling] slots live in ${slotStore ? `postgres (schema ${c.PULSELY_DB_SCHEMA})` : 'this process (memory: NOT shared across instances)'}`);
+
   let lifecycleRef: Lifecycle | undefined;
   const options: V1ServerOptions = {
-    store: createStore(),
+    store: directory,
+    ...(slotStore ? { slotStore } : {}),
     lifecycle: { isReady: () => lifecycleRef?.isReady() ?? true, track: (work) => lifecycleRef?.track(work) },
     chartsDir: findChartsDir(c),
     lag: createLoopLagMonitor(10),
@@ -193,6 +214,7 @@ export function buildRuntime(c: Config): Runtime {
       { name: 'cpu pool', close: async () => cpuPool?.close() },
       { name: 'process pool', close: async () => processPool?.close() },
       { name: 'postgres pool', close: async () => db?.end() },
+      { name: 'scheduling postgres pool', close: async () => schedulingPool?.end() },
     ],
     attachLifecycle: (l) => void (lifecycleRef = l),
     always,

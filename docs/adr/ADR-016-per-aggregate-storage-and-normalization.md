@@ -5,6 +5,7 @@
 - **Implemented in:** `db/schema/pulsely/0001…0007` (the physical model), `docs/architecture/data-model.md` (conceptual + logical), `db/schema/pulsely/ACCESS_PATTERNS.md` (the design input)
 - **Guarded by:** `tests/db/ch16-model.test.ts`, `tests/db/ch15-relational.test.ts` (legacy writers and readers on the full schema)
 - **Evidence:** `docs/chapters/evidence/chapter-16/` (`god-table.txt`, `time-modeling.txt`, `denormalization.txt`)
+- **Amended by:** [ADR-017](ADR-017-isolation-and-concurrency-control-for-bookings.md) (Ch 17): the schedule below changed. Ch 17 moved SCHEDULING (slots + appointments, `PULSELY_SCHEDULING_STORE=postgres`); patients and encounters move in Ch 19.
 
 ## Context
 
@@ -71,7 +72,8 @@ tested (`labs/ch16/god-table.ts`). Two expands are in flight in Pulsely's own sc
 
 | Aggregate | Moves to Postgres in | Why there |
 |---|---|---|
-| patients, providers, slots, encounters | Ch 17 | the chapter's own exercises are slot booking and concurrent charting on Postgres |
+| ~~patients, providers, slots, encounters~~ → slots + appointments (+ the reference providers/patients they need) | Ch 17 (done, ADR-017) | the chapter's own exercise is slot booking on Postgres |
+| patients (all reads), encounters | Ch 19 | their queries get index decisions from EXPLAIN there |
 | claims + line items | Ch 25–26 | exactly-once submission (idempotency keys in the database, the outbox) is those chapters' subject |
 | alerts | Ch 28 | realtime delivery |
 

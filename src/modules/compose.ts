@@ -15,6 +15,7 @@ import { EncountersService } from './encounters/encounters.service.js';
 import { OrdersService } from './orders/orders.service.js';
 import { PatientsService } from './patients/patients.service.js';
 import { SchedulingService } from './scheduling/scheduling.service.js';
+import { InMemorySlotStore, type SlotStore } from './scheduling/slot-store.js';
 import { SearchService } from './search/search.service.js';
 import { systemClock, type Clock } from './shared/clock.js';
 
@@ -28,7 +29,7 @@ export interface AppServices {
   claims: ClaimService;
 }
 
-export function composeServices(d: { store: Store; clinical: ClinicalStore; clearinghouse: Clearinghouse; clock?: Clock; log?: (line: string) => void }): AppServices {
+export function composeServices(d: { store: Store; clinical: ClinicalStore; clearinghouse: Clearinghouse; clock?: Clock; log?: (line: string) => void; slots?: SlotStore }): AppServices {
   const clock = d.clock ?? systemClock;
   const patients = new PatientsService(d.store);
   const encounters = new EncountersService(d.clinical, patients, clock);
@@ -41,5 +42,5 @@ export function composeServices(d: { store: Store; clinical: ClinicalStore; clea
     clock,
     d.log,
   );
-  return { patients, search: new SearchService(patients), encounters, scheduling: new SchedulingService(d.clinical, patients, clock), orders: new OrdersService(d.clinical), alerts, claims };
+  return { patients, search: new SearchService(patients), encounters, scheduling: new SchedulingService(d.slots ?? new InMemorySlotStore(d.clinical), patients, clock), orders: new OrdersService(d.clinical), alerts, claims };
 }

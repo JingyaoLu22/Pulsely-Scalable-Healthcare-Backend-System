@@ -28,7 +28,9 @@ export function createPool(connectionString: string, max = 10, o: { searchPath?:
     max,
     connectionTimeoutMillis: 5_000,
     types: pulselyTypes,
-    ...(o.searchPath ? { options: `-c search_path=${o.searchPath}` } : {}),
+    // Ch 17: server-side guards. A transaction left open (a bug, a hung client) can't pin
+    // locks for longer than this, and no statement can run away.
+    options: [o.searchPath ? `-c search_path=${o.searchPath}` : '', '-c idle_in_transaction_session_timeout=5000', '-c statement_timeout=30000'].filter(Boolean).join(' '),
   });
 }
 

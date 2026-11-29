@@ -225,24 +225,24 @@ export function contractRouter(d: ResourceDeps): Router {
   r.on('GET', '/appointment-slots', { query: SlotList, cost: 2 }, async (c) => {
     const { providerId, available } = c.query;
     // public data: the cursor is scoped to the query, not to a principal
-    sendJson(c.res, 200, pageOf(d.cursors, page(c), s.scheduling.list({ providerId, available }), { name: 'id', spec: BY_ID }, { providerId, available }, 'public', toSlotResponse), PUBLIC_SHORT);
+    sendJson(c.res, 200, pageOf(d.cursors, page(c), await s.scheduling.list({ providerId, available }), { name: 'id', spec: BY_ID }, { providerId, available }, 'public', toSlotResponse), PUBLIC_SHORT);
   });
   r.on('GET', '/appointment-slots/{slotId}', { query: NO_QUERY }, async (c) => {
-    sendJson(c.res, 200, toSlotResponse(s.scheduling.get(param(c, 0))), PUBLIC_SHORT);
+    sendJson(c.res, 200, toSlotResponse(await s.scheduling.get(param(c, 0))), PUBLIC_SHORT);
   });
   r.on('GET', '/appointment-slots/{slotId}/booking', { query: NO_QUERY, auth: 'clinician' }, async (c) => {
-    sendJson(c.res, 200, toBookingResponse(s.scheduling.bookingOf(requireActor(c.req), param(c, 0))), NO_STORE);
+    sendJson(c.res, 200, toBookingResponse(await s.scheduling.bookingOf(requireActor(c.req), param(c, 0))), NO_STORE);
   });
   r.on('PUT', '/appointment-slots/{slotId}/booking', { query: NO_QUERY, auth: 'clinician' }, async (c) => {
     const actor = requireActor(c.req);
     const body = await readBody(c.req, d.maxBodyBytes);
-    s.scheduling.get(param(c, 0)); // 404 for an unknown slot outranks a body problem
-    const { created, slot } = s.scheduling.book(actor, param(c, 0), parseJsonBody(c.req.headers, body, BookSlotRequest));
+    await s.scheduling.get(param(c, 0)); // 404 for an unknown slot outranks a body problem
+    const { created, slot } = await s.scheduling.book(actor, param(c, 0), parseJsonBody(c.req.headers, body, BookSlotRequest));
     if (!created) return sendJson(c.res, 200, toBookingResponse(slot), NO_STORE);
     sendJson(c.res, 201, toBookingResponse(slot), { ...NO_STORE, Location: `${versionPrefix(c.req)}/appointment-slots/${slot.id}/booking` });
   });
   r.on('DELETE', '/appointment-slots/{slotId}/booking', { query: NO_QUERY, auth: 'clinician' }, async (c) => {
-    s.scheduling.cancel(requireActor(c.req), param(c, 0));
+    await s.scheduling.cancel(requireActor(c.req), param(c, 0));
     sendEmpty(c.res, 204);
   });
 

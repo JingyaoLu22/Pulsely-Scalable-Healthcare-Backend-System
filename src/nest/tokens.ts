@@ -14,5 +14,6 @@ export const IDEMPOTENCY = Symbol('IdempotencyStore');
 export const DEPRECATIONS = Symbol('DeprecationTracker');
 export const WEBHOOK_RECEIVER = Symbol('WebhookReceiver');
 export const CLOCK = Symbol('Clock');
+export const SLOT_STORE = Symbol('SlotStore'); // the scheduling port (Ch 17)
 export const LOG = Symbol('Log');
 export const KERNEL = Symbol('Kernel'); // the platform: rate limiter, problem chokepoint, metrics, ops/v0 routes, GraphQL

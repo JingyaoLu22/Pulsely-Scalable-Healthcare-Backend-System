@@ -1,0 +1,13 @@
+Ch 17 Ex 3: two transactions lock two slots
+
+  opposite order (A→B vs B→A):  40P01 / committed   (1111 ms: deadlock_timeout, then a victim)
+  consistent order (lower id first, both): committed / committed   (218 ms: the second simply waits)
+
+Ch 17 Ex 4: Mara and Nils (both on call) sign off at the same moment; the rule: at least one stays on call
+
+  Read Committed                                     signed off / signed off                                                        retries 0  →  on call: 0 ✗ INVARIANT BROKEN
+  Repeatable Read (snapshot)                         signed off / signed off                                                        retries 0  →  on call: 0 ✗ INVARIANT BROKEN
+  Serializable, no retry                             aborted 40001 / signed off                                                     retries 0  →  on call: 1 ✓
+  Serializable + bounded retry                       signed off / refused: would leave nobody on call                               retries 1  →  on call: 1 ✓
+  Read Committed + FOR UPDATE on the counted rows    signed off / refused: would leave nobody on call                               retries 0  →  on call: 1 ✓
+  Read Committed + materialized counter (CHECK ≥ 1)  signed off / aborted 23514 duty_roster_on_call_count_check                     retries 0  →  on call: 1 ✓

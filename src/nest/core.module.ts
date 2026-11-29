@@ -18,6 +18,7 @@ import type { V1ServerOptions } from '../v1/server.js';
 import { ClaimWebhookInbox } from '../v1/webhooks.js';
 import { systemClock } from '../modules/shared/clock.js';
 import type { WebhookReceiver } from '../modules/claims/http/webhook-intake.js';
+import { InMemorySlotStore, type SlotStore } from '../modules/scheduling/slot-store.js';
 import {
   CLEARINGHOUSE_VENDOR,
   CLINICAL_STORE,
@@ -30,6 +31,7 @@ import {
   OPTIONS,
   PATIENT_DIRECTORY,
   RUNTIME,
+  SLOT_STORE,
   WEBHOOK_RECEIVER,
 } from './tokens.js';
 
@@ -83,10 +85,11 @@ const derived: Provider[] = [
     inject: [OPTIONS],
   },
   { provide: LOG, useFactory: (o: NormalisedOptions) => o.log, inject: [OPTIONS] },
+  { provide: SLOT_STORE, useFactory: (o: NormalisedOptions): SlotStore => o.slotStore ?? new InMemorySlotStore(o.clinical), inject: [OPTIONS] },
   { provide: CLOCK, useValue: systemClock },
   RuntimeResources,
 ];
-const exported = [OPTIONS, PATIENT_DIRECTORY, CLINICAL_STORE, CLEARINGHOUSE_VENDOR, CURSORS, IDEMPOTENCY, DEPRECATIONS, WEBHOOK_RECEIVER, LOG, CLOCK, RUNTIME];
+const exported = [SLOT_STORE, OPTIONS, PATIENT_DIRECTORY, CLINICAL_STORE, CLEARINGHOUSE_VENDOR, CURSORS, IDEMPOTENCY, DEPRECATIONS, WEBHOOK_RECEIVER, LOG, CLOCK, RUNTIME];
 
 @Global()
 @Module({})

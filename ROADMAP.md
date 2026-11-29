@@ -113,6 +113,7 @@ distributed (V) → secured and operable (VI) → shipped (VII) → capstone (VI
 ### Ch 17: Transactions, ACID, Isolation
 - **Book:** failing concurrent `bookSlot` test → fix three ways (atomic UPDATE, FOR UPDATE, optimistic version) with throughput/abort measurements; deadlock 40P01 + lock ordering; write skew under RR vs Serializable; ADR on isolation/concurrency.
 - **Carried in (Ch 16, ADR-016):** move patients, providers, slots and encounters from memory to Postgres behind the Ch 14 ports (the booking and charting concurrency exercises then run on the real store); slots have `status` + `version`, encounters `note_version`, ready for the three fixes.
+- **Decided:** RC + atomic conditional UPDATE + a partial-unique-index floor (ADR-017); `withTransaction`/`withRetry`; scheduling moved to Postgres behind an async port (memory remains the default); patients/encounters re-scheduled to Ch 19.
 
 ### Ch 18: How Databases Store Bytes
 - **Book:** index prediction drill; selectivity with EXPLAIN on 5M observations; UUIDv4 vs bigserial page splits; inspect a SQLite B-tree on disk.
@@ -120,6 +121,7 @@ distributed (V) → secured and operable (VI) → shipped (VII) → capstone (VI
 
 ### Ch 19: PostgreSQL Deep Dive
 - **Book:** pg_stat_statements → EXPLAIN → ESR composite, GIN, partial indexes (ADR "Index choices from EXPLAIN"); PgBouncer transaction mode (ADR pool sizing); expand/contract retype `observations.value`; CREATE STATISTICS misestimate fix.
+- **Carried in (Ch 17, ADR-016/017):** move patients (all reads) and encounters to Postgres behind their ports, with index choices from EXPLAIN; lock/MVCC monitoring (`pg_locks`, `pg_stat_activity`, bloat).
 - **New tech:** PgBouncer.
 
 ### Ch 20: NoSQL Thinking & MongoDB

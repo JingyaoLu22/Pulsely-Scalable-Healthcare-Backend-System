@@ -78,12 +78,15 @@ import { ClaimWebhookInbox, type WebhookSecrets } from './webhooks.js';
 import { InProcessBuckets, RateLimiter, rateLimitHeaders, type Tier } from './rate-limit.js';
 import { contractRouter, naiveSubmitClaim, type ResourceDeps } from './resources.js';
 import { composeServices, type AppServices } from '../modules/compose.js';
+import type { SlotStore } from '../modules/scheduling/slot-store.js';
 import { claimsProblem } from '../modules/claims/http/problems.js';
 import { Router, type RouteMatch, type RouteMeta } from './router.js';
 
 export { PANEL_MODES, type PanelMode } from './env.js';
 
 export interface V1Options {
+  /** Ch 17: where slots and bookings live (the scheduling port). Absent: this process's memory. */
+  slotStore?: SlotStore;
   /** Ch 14: the deprecated-field usage tracker, shared with the Nest controllers. Absent: a new one. */
   deprecations?: DeprecationTracker;
   /** Ch 14: the use cases, built elsewhere (the Nest container). Absent: hand-wired here (composeServices). */
@@ -206,7 +209,7 @@ export function createV1(o: V1Options): { handler: (req: IncomingMessage, res: S
     clinical,
     idempotency: o.idempotency ?? new IdempotencyStore(),
     // Ch 14: the use cases, hand-wired (the Nest service builds the same graph with a container)
-    services: o.services ?? composeServices({ store: o.store, clinical, clearinghouse: o.clearinghouse ?? createClearinghouse(), log: o.log }),
+    services: o.services ?? composeServices({ store: o.store, clinical, clearinghouse: o.clearinghouse ?? createClearinghouse(), log: o.log, ...(o.slotStore ? { slots: o.slotStore } : {}) }),
     cursors: o.cursors ?? CursorCodec.ephemeral(),
     deprecations: o.deprecations ?? new DeprecationTracker(),
     webhooks: undefined,

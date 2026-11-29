@@ -104,6 +104,10 @@ export const EnvSchema = z.object({
     )
     .pipe(z.array(z.url({ protocol: /^https?$/ }).refine((u) => URL.canParse(u) && new URL(u).origin === u, 'must be a bare origin (scheme://host[:port])'))),
   UV_THREADPOOL_SIZE: int(4).pipe(z.number().min(1).max(1024)),
+  // Ch 17: where slots and bookings live. postgres = the scheduling port on the `pulsely` schema
+  // (needs DATABASE_URL and `npm run db:migrate`); memory = this process only (wrong across instances).
+  PULSELY_SCHEDULING_STORE: z.enum(['memory', 'postgres']).default('memory'),
+  PULSELY_DB_SCHEMA: z.string().regex(/^[a-z_][a-z0-9_]{0,62}$/, 'lowercase letters, digits, underscores').default('pulsely'),
   // Ch 14: production turns "warn at boot" into "refuse to boot" (see the superRefine below).
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
 })
@@ -113,6 +117,10 @@ export const EnvSchema = z.object({
   })
   // Ch 14 Ex 4 (fail at boot, not under load): in production, what development only WARNS
   // about is fatal. Each of these would otherwise surface later, on one route, as a 4xx/5xx.
+  .refine((e) => e.PULSELY_SCHEDULING_STORE !== 'postgres' || Boolean(e.DATABASE_URL), {
+    path: ['PULSELY_SCHEDULING_STORE'],
+    message: 'postgres needs DATABASE_URL',
+  })
   .superRefine((e, ctx) => {
     if (e.NODE_ENV !== 'production') return;
     const fail = (key: string, why: string) => ctx.addIssue({ code: 'custom', path: [key], message: `${why} (NODE_ENV=production)` });

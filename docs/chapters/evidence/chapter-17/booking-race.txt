@@ -1,0 +1,42 @@
+Ch 17 Ex 1: 20 concurrent bookings of ONE open slot (the floor index dropped)
+
+  naive      confirmed to callers: 20   appointments: 20   slot: booked   FAIL (double-booked)
+  atomic     confirmed to callers:  1   appointments:  1   slot: booked   PASS
+  forUpdate  confirmed to callers:  1   appointments:  1   slot: booked   PASS
+  optimistic confirmed to callers:  1   appointments:  1   slot: booked   PASS
+
+Ch 17 Ex 2: 16 workers book 200 slots (high contention: all chase the next open slot; low: disjoint slots)
+
+  strategy    contention  bookings/s  lost attempts  optimistic retries  double-booked slots
+  naive       high              2585            337                   0                  200
+  atomic      high               471           1829                   0                    0
+  forUpdate   high               436           1585                   0                    0
+  optimistic  high               387           1831                1481                    0
+  naive       low               4359              0                   0                    0
+  atomic      low               5884              0                   0                    0
+  forUpdate   low               4983              0                   0                    0
+  optimistic  low               5099              0                   0                    0
+
+the floor restored, the NAIVE handler again: appointments 1, refused by appointments_one_live_per_slot_idx: 19, confirmed: 1
+
+# run 2
+Ch 17 Ex 1: 20 concurrent bookings of ONE open slot (the floor index dropped)
+
+  naive      confirmed to callers: 20   appointments: 20   slot: booked   FAIL (double-booked)
+  atomic     confirmed to callers:  1   appointments:  1   slot: booked   PASS
+  forUpdate  confirmed to callers:  1   appointments:  1   slot: booked   PASS
+  optimistic confirmed to callers:  1   appointments:  1   slot: booked   PASS
+
+Ch 17 Ex 2: 16 workers book 200 slots (high contention: all chase the next open slot; low: disjoint slots)
+
+  strategy    contention  bookings/s  lost attempts  optimistic retries  double-booked slots
+  naive       high              2505            333                   0                  200
+  atomic      high               461           1814                   0                    0
+  forUpdate   high               442           1574                   0                    0
+  optimistic  high               396           1806                1448                    0
+  naive       low               4839              0                   0                    0
+  atomic      low               5685              0                   0                    0
+  forUpdate   low               5234              0                   0                    0
+  optimistic  low               4895              0                   0                    0
+
+the floor restored, the NAIVE handler again: appointments 1, refused by appointments_one_live_per_slot_idx: 19, confirmed: 1
