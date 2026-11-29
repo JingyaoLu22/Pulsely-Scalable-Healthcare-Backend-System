@@ -14,6 +14,7 @@ import { createLoopLagMonitor } from '../../src/v1/loop-lag.js';
 import { createProcessPool } from '../../src/v1/offload.js';
 import { rankPanelSync } from '../../src/v1/panel.js';
 import { createCpuPool, type CpuPool } from '../../src/v1/piscina-pool.js';
+import { InProcessBuckets, RateLimiter, type RatePolicy } from '../../src/v1/rate-limit.js';
 import { createV1Server, type V1ServerOptions } from '../../src/v1/server.js';
 import { analyzeBundle } from '../../src/v1/tasks.js';
 import { createStore } from '../../src/v0/store.js';
@@ -27,6 +28,14 @@ export interface V1Harness {
   logs: string[];
   close(): Promise<void>;
 }
+
+/**
+ * Tests about OTHER behaviour (idempotency bursts, contract scenarios) must not
+ * trip the Ch 11 limiter by accident: they get budgets no test reaches. The
+ * rate-limit tests pass their own `rateLimiter` with the real or a tiny policy.
+ */
+const roomy = { capacity: 1_000_000, refillPerSec: 1_000_000 };
+export const UNLIMITED: RatePolicy = { anon: { read: roomy, write: roomy }, user: { read: roomy, write: roomy }, partner: { read: roomy, write: roomy } };
 
 export async function startV1(overrides: Partial<V1ServerOptions> = {}): Promise<V1Harness> {
   const clinical = overrides.clinical ?? createClinicalStore();
@@ -55,6 +64,7 @@ export async function startV1(overrides: Partial<V1ServerOptions> = {}): Promise
     keepAliveTimeoutMs: 5_000,
     maxHeaderBytes: 16 * 1024,
     log: (line) => logs.push(line),
+    rateLimiter: new RateLimiter(new InProcessBuckets(), UNLIMITED),
     ...overrides,
     clinical,
     idempotency,
@@ -81,6 +91,7 @@ export const SESSIONS = {
   reyes: 'pulsely_session=sess-reyes', // care team p-1001, p-1003; rendering provider of what she schedules
   okafor: 'pulsely_session=sess-okafor', // care team p-1002
   nakamura: 'pulsely_session=sess-nakamura', // COVERING on p-1001, p-1003: sees Reyes's encounters, may not bill them
+  acme: 'pulsely_session=sess-acme-labs', // Ch 11: an integration PARTNER (reference lab): sees the orders routed to it, nothing clinical
 } as const;
 
 export const ENCOUNTER = {

@@ -47,6 +47,8 @@ describe('the Spectral ruleset can fail (Ex 1)', () => {
     delete doc.paths['/patients'].get.responses['200'].headers['X-Request-Id'];
     // 5. a credential in the URL
     doc.paths['/patients'].get.parameters.push({ name: 'access_token', in: 'query', required: false, description: 'nope', schema: { type: 'string' } });
+    // 6. (Ch 11) a 429 that doesn't say when to come back
+    doc.paths['/orders'].get.responses['429'] = { description: 'slow down, somehow', headers: reqId, content: { 'application/problem+json': { schema: { type: 'object' } } } };
 
     const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'pulsely-spectral-')), 'broken.yaml');
     fs.writeFileSync(file, YAML.stringify(doc));
@@ -58,6 +60,7 @@ describe('the Spectral ruleset can fail (Ex 1)', () => {
         'pulsely-created-has-location @ paths./encounters.post.responses',
         'pulsely-every-response-has-request-id @ paths./patients.get.responses',
         'pulsely-no-credentials-in-query @ paths./patients.get.parameters',
+        'pulsely-429-has-retry-after @ paths./orders.get.responses',
       ]),
     );
   }, 60_000);

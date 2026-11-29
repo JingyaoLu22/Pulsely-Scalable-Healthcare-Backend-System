@@ -1,0 +1,12 @@
+limiter leak drill · v1 processes (npm run start:v1, default policy) behind a round-robin proxy · node v26.5.0
+one clinician, GET /v1/patients/p-1001 (cost 1, read budget), 100 req/s open-loop for 10 s = 1000 requests
+configured user read budget: burst 120 + 20/s → at most 320 allowed in 10 s, 20/s sustained
+
+1 instance : allowed  319 (1.00x the configured 320), 429 681, other 0
+             sustained in the 2nd half: 20.0 req/s allowed (configured 20/s)
+2 instances: allowed  638 (1.99x the configured 320), 429 362, other 0
+             sustained in the 2nd half: 40.0 req/s allowed (configured 20/s)
+
+per-instance view (/metrics.rateLimit): each instance believes it enforced the limit
+  :3201  allowed 638  limited 862  top [{"key":"user:c-reyes","limited":862}]
+  :3202  allowed 319  limited 181  top [{"key":"user:c-reyes","limited":181}]

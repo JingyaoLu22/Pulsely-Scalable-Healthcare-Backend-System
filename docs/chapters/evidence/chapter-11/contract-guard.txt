@@ -1,0 +1,8 @@
+$ npx tsx labs/tools/contract-guard.ts                      # the committed contract + usage snapshot
+contract guard: OK (api/openapi.yaml vs api/field-usage.json)
+(exit 0)
+
+$ npx tsx labs/tools/contract-guard.ts contracted.yaml      # Encounter.note removed (the CONTRACT step) too early
+✖ Encounter.note was REMOVED from the contract while 80 responses still reach possible readers (snapshot 2026-11-29T15:09:18.299Z); restore it until the metric is zero
+1 contract violation(s)
+(exit 1)

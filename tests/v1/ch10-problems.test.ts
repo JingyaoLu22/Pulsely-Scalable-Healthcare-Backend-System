@@ -6,6 +6,7 @@
  * (ADR-010) and the "no internals in a 500" rule.
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { z } from 'zod';
 import http from 'node:http';
 import net from 'node:net';
 import type { AddressInfo } from 'node:net';
@@ -231,8 +232,9 @@ describe('the chokepoint itself (unit)', () => {
     expect(compileTemplate('/encounters/{encounterId}').test('/encounters/a/b')).toBe(false);
     expect(compileTemplate('/encounters/{encounterId}').test('/encounters/')).toBe(false);
     const noop = async () => {};
-    expect(new Router({ autoHead: true }).on('GET', '/x', noop).match('HEAD', '/x')?.template).toBe('/x');
-    expect(() => new Router().on('GET', '/x', noop).match('HEAD', '/x')).toThrow(ProblemError);
+    const spec = { query: z.strictObject({}) };
+    expect(new Router({ autoHead: true }).on('GET', '/x', spec, noop).match('HEAD', '/x')?.meta.template).toBe('/x');
+    expect(() => new Router().on('GET', '/x', spec, noop).match('HEAD', '/x')).toThrow(ProblemError);
   });
 });
 

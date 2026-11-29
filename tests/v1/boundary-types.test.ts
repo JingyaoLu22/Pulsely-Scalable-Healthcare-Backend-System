@@ -101,6 +101,7 @@ describe('DTOs are not entities', () => {
       'durationMinutes',
       'id',
       'note',
+      'noteContent', // Ch 11: the expand phase of note → noteContent (both emitted)
       'patientId',
       'reason',
       'scheduledFor',

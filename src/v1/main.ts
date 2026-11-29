@@ -1,5 +1,5 @@
 /**
- * Pulsely v1 entry point (node:http; Ch 7–10).
+ * Pulsely v1 entry point (node:http; Ch 7–11).
  *
  *   npm run start:v1                      # 0.0.0.0:3100
  *   UV_THREADPOOL_SIZE=8 npm run start:v1 # must be set BEFORE start: read once by libuv
@@ -16,6 +16,8 @@
  *   PULSELY_READINESS_DRAIN_DELAY_MS / PULSELY_DRAIN_DEADLINE_MS / PULSELY_KILL_GRACE_MS   ADR-008
  *   PULSELY_IDEMPOTENCY_TTL_MS / _MAX_KEYS / _SWEEP_MS   claim Idempotency-Key store (24 h / 1000 per caller / 5 min), ADR-010
  *   PULSELY_CLEARINGHOUSE_LATENCY_MS                  the stub clearinghouse's round trip (default 50)
+ *   PULSELY_CURSOR_SECRET                             signs keyset cursors; ≥ 32 chars; SHARED by all instances (Ch 11)
+ *   PULSELY_RATE_LIMIT=0                              lab switch: disable the per-principal token buckets (Ch 11)
  *   PULSELY_LAB_ROUTES=1, PULSELY_LAB_LEAK=…, PULSELY_LAB_REASON_GATE=naive|bounded|safe   LAB ONLY
  * Signals: SIGTERM/SIGINT → graceful drain (ADR-008); SIGUSR2 → write a heap snapshot (contains PHI!).
  * Exit codes: 0 drained, 1 drain deadline hit (ADR-008), 78 invalid configuration.
@@ -34,6 +36,8 @@ import { createProcessPool, type OffloadPool } from './offload.js';
 import { rankPanelSync } from './panel.js';
 import { createCpuPool, type CpuPool } from './piscina-pool.js';
 import { createClearinghouse } from './clearinghouse.js';
+import { CursorCodec } from './cursor.js';
+import { DEFAULT_RATE_POLICY, InProcessBuckets, RateLimiter, type BucketPolicy } from './rate-limit.js';
 import { IdempotencyStore } from './idempotency.js';
 import { createV1Server } from './server.js';
 import { analyzeBundle } from './tasks.js';
@@ -88,6 +92,19 @@ const sweeper = setInterval(() => {
 }, c.PULSELY_IDEMPOTENCY_SWEEP_MS);
 sweeper.unref();
 
+// Cursor signing (Ch 11). A per-process secret works for ONE instance only: behind a
+// load balancer, instance B would refuse every cursor instance A minted.
+if (!c.PULSELY_CURSOR_SECRET) always('[WARNING] PULSELY_CURSOR_SECRET is not set: cursors are signed with a per-process secret (they die on restart and do not cross instances)');
+const cursors = c.PULSELY_CURSOR_SECRET ? new CursorCodec(c.PULSELY_CURSOR_SECRET) : CursorCodec.ephemeral();
+
+// Rate limiting (Ch 11, ADR-011 b): in-process buckets, i.e. PER INSTANCE (Ch 21 shares them).
+const unlimited: BucketPolicy = { capacity: Number.MAX_SAFE_INTEGER, refillPerSec: Number.MAX_SAFE_INTEGER };
+const rateLimiter = new RateLimiter(
+  new InProcessBuckets(),
+  c.PULSELY_RATE_LIMIT ? DEFAULT_RATE_POLICY : { anon: { read: unlimited, write: unlimited }, user: { read: unlimited, write: unlimited }, partner: { read: unlimited, write: unlimited } },
+);
+if (!c.PULSELY_RATE_LIMIT) always('[WARNING] PULSELY_RATE_LIMIT=0: rate limiting is OFF (lab only)');
+
 let lifecycleRef: Lifecycle | undefined;
 const server = createV1Server({
   store: createStore(),
@@ -108,6 +125,8 @@ const server = createV1Server({
   reasonGate: c.PULSELY_LAB_REASON_GATE,
   idempotency,
   clearinghouse: createClearinghouse(c.PULSELY_CLEARINGHOUSE_LATENCY_MS),
+  cursors,
+  rateLimiter,
   trustedProxies: c.PULSELY_TRUSTED_PROXIES,
   labRoutes: c.PULSELY_LAB_ROUTES,
   pbkdf2Iterations: c.PULSELY_PBKDF2_ITERATIONS,

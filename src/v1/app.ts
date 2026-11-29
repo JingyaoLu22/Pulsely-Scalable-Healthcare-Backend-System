@@ -22,6 +22,15 @@
  *   405 + Allow for a known path with the wrong method; 406 when Accept excludes JSON;
  *   /metrics counts responses by ROUTE TEMPLATE × status family, plus idempotency outcomes;
  *   POST /lab/claims/naive (lab-only): the unprotected claim POST for the lost-response drill.
+ * Added in Ch 11 (API evolution at scale, ADR-011):
+ *   the contract is served under /v1; the Ch 10 unversioned paths are a DEPRECATED
+ *   ALIAS (Deprecation + Sunset + Link headers, counted on /metrics.apiVersions);
+ *   GET /v1/orders[/{id}] (clinicians and integration partners), GET /v1/search/patients;
+ *   keyset pagination with HMAC-signed, scoped cursors and allow-listed sorts;
+ *   declared query schemas on every route, parsed before the handler;
+ *   per-principal token-bucket rate limiting (tiers, read/write budgets, cost
+ *   weights, 429 + Retry-After, RateLimit-* on every contract response);
+ *   the note → noteContent expand phase with a deprecated-field usage metric.
  * Everything else (/healthz, /readyz, vitals, chart, documents, formulary) is
  * DELEGATED to v0's createApp. node:http owns framing, keep-alive, pipelining
  * order, chunked bodies, timeouts and output backpressure.
@@ -36,14 +45,16 @@ import type { HttpResponse, ParsedRequest } from '../v0/http1.js';
 import type { Store } from '../v0/store.js';
 import type pg from 'pg';
 import { z } from 'zod';
-import { errnoCode, errorStack, toError } from '../lib/errors.js';
+import { errnoCode, errorMessage, errorStack, toError } from '../lib/errors.js';
 import { ProblemError } from '../lib/problem.js';
+import { principalFromCookie } from '../v0/lab-sessions.js';
 import { requireActor } from './actor.js';
-import { parseQuery } from './boundary.js';
 import { createClearinghouse, type Clearinghouse } from './clearinghouse.js';
 import { createClinicalStore, type ClinicalStore } from './clinical-store.js';
 import { contextLine, runWithContext } from './context.js';
 import type { ReasonGate } from './contracts/encounters.js';
+import { CursorCodec } from './cursor.js';
+import { DeprecationTracker } from './deprecations.js';
 import { PatientIdSchema } from './domain/ids.js';
 import { PANEL_MODES, type LeakMode, type PanelMode } from './env.js';
 import { naiveEncounterExport, streamEncounterExport } from './exports.js';
@@ -55,8 +66,9 @@ import { LruCache } from './lru.js';
 import type { OffloadPool } from './offload.js';
 import { rankPanelChunked, rankPanelSync } from './panel.js';
 import type { CpuPool } from './piscina-pool.js';
+import { InProcessBuckets, RateLimiter, rateLimitHeaders, type Tier } from './rate-limit.js';
 import { contractRouter, naiveSubmitClaim, type ResourceDeps } from './resources.js';
-import { Router, type RouteMatch } from './router.js';
+import { Router, type RouteMatch, type RouteMeta } from './router.js';
 
 export { PANEL_MODES, type PanelMode } from './env.js';
 
@@ -97,6 +109,14 @@ export interface V1Options {
   idempotency?: IdempotencyStore;
   /** The claims clearinghouse (Ch 10 stub, 50 ms per submission by default). */
   clearinghouse?: Clearinghouse;
+  /**
+   * Signs keyset cursors (Ch 11). Every instance behind one load balancer must share
+   * the secret (PULSELY_CURSOR_SECRET), or a cursor from one is refused by the other.
+   * Default: a random per-process secret.
+   */
+  cursors?: CursorCodec;
+  /** Per-principal token buckets (Ch 11). Default: in-process store, DEFAULT_RATE_POLICY. */
+  rateLimiter?: RateLimiter;
   trustedProxies: readonly string[];
   labRoutes: boolean;
   pbkdf2Iterations: number;
@@ -104,6 +124,15 @@ export interface V1Options {
 }
 
 const REQUEST_ID = /^[A-Za-z0-9._-]{1,64}$/;
+
+/**
+ * The deprecation lifecycle of the Ch 10 UNVERSIONED paths (ADR-011 c):
+ * announced 2026-11-29 (RFC 9745 `Deprecation: @<epoch>`), sunset 2027-05-31
+ * (RFC 8594) at the earliest, and only once /metrics.apiVersions.unversioned is ~0.
+ */
+const DEPRECATED_SINCE = `@${Date.parse('2026-11-29T00:00:00Z') / 1000}`;
+const SUNSET = new Date('2027-05-31T23:59:59Z').toUTCString();
+const VERSIONING_DOCS = 'https://pulsely.example/docs/api/versioning';
 const STATUS_FAMILIES = ['2xx', '3xx', '4xx', '5xx'] as const;
 type Family = (typeof STATUS_FAMILIES)[number];
 
@@ -123,11 +152,13 @@ export function createV1Handler(o: V1Options): (req: IncomingMessage, res: Serve
     clinical: o.clinical ?? createClinicalStore(),
     idempotency: o.idempotency ?? new IdempotencyStore(),
     clearinghouse: o.clearinghouse ?? createClearinghouse(),
+    cursors: o.cursors ?? CursorCodec.ephemeral(),
+    deprecations: new DeprecationTracker(),
     maxBodyBytes: o.maxBodyBytes,
     reasonGate: o.reasonGate ?? 'safe',
   };
-  const panelModeParam = z.enum(PANEL_MODES);
-  const fhirModeParam = z.enum(FHIR_MODES);
+  const limiter = o.rateLimiter ?? new RateLimiter(new InProcessBuckets());
+  const apiVersions = { v1: 0, unversioned: 0 }; // the dashboard that gates the sunset
 
   // §5: label by route TEMPLATE + status family, never by raw path (one series per
   // route, not one per encounter id). Cumulative counters since start.
@@ -182,20 +213,38 @@ export function createV1Handler(o: V1Options): (req: IncomingMessage, res: Serve
 
   async function handle(req: IncomingMessage, res: ServerResponse, url: URL, meta: { label: string; requestId: string }): Promise<void> {
     const method = req.method ?? 'GET';
-    const dispatch = (r: RouteMatch) => r.handler({ req, res, url, params: r.params });
-    // Label BEFORE matching: a 405 or 406 on a known route is that route's 4xx, not "no route".
-    const template = contract.templateFor(url.pathname) ?? ops.templateFor(url.pathname);
-    if (template) meta.label = `${method} ${template}`;
+    const run = (r: RouteMatch) => r.run({ req, res, url, params: r.params });
 
-    const resource = contract.match(method, url.pathname); // throws 405 + Allow for a known path
-    if (resource) {
-      // The server never guesses: Accept without JSON → 406. Not for DELETE: its
-      // success is a 204 with NO representation, so there is nothing to negotiate.
-      if (method !== 'DELETE') requireJsonAcceptable(req);
-      return dispatch(resource);
+    // ── the contract: /v1/…, or the deprecated unversioned alias of it ──────
+    const versioned = url.pathname.startsWith('/v1/');
+    const contractPath = versioned ? url.pathname.slice('/v1'.length) : url.pathname;
+    const template = contract.templateFor(contractPath);
+    if (template) {
+      // Label BEFORE matching: a 405 or 406 on a known route is that route's 4xx, not "no route".
+      meta.label = `${method} ${versioned ? '/v1' : ''}${template}`;
+      apiVersions[versioned ? 'v1' : 'unversioned']++;
+      if (!versioned) {
+        // ADR-011 c: same contract, but on its way out. Tell the caller, machine-readably.
+        res.setHeader('Deprecation', DEPRECATED_SINCE);
+        res.setHeader('Sunset', SUNSET);
+        res.setHeader('Link', `</v1${url.pathname}>; rel="successor-version", <${VERSIONING_DOCS}>; rel="deprecation"`);
+      }
+      const resource = contract.match(method, contractPath); // throws 405 + Allow
+      if (resource) {
+        rateLimit(req, res, resource.meta); // 429 + Retry-After; RateLimit-* on every response
+        // The server never guesses: Accept without JSON → 406. Not for DELETE: its
+        // success is a 204 with NO representation, so there is nothing to negotiate.
+        if (method !== 'DELETE') requireJsonAcceptable(req);
+        return run(resource); // query schema (400) → handler
+      }
     }
+    if (versioned) throw new ProblemError('not-found', `no resource at ${url.pathname}`);
+
+    // ── operational routes (unversioned, not part of the public contract) ────
+    const opsTemplate = ops.templateFor(url.pathname);
+    if (opsTemplate) meta.label = `${method} ${opsTemplate}`;
     const op = ops.match(method, url.pathname);
-    if (op) return dispatch(op);
+    if (op) return run(op);
 
     // ── everything else: v0's domain handlers, adapted ─────────────────────
     meta.label = `${method} (delegated to v0)`;
@@ -205,18 +254,54 @@ export function createV1Handler(o: V1Options): (req: IncomingMessage, res: Serve
     return sendV0(res, v0(parsed, { clientIp: client.clientIp, protocol: client.protocol, requestId: meta.requestId }));
   }
 
-  /** The Ch 7-9 operational routes, now in a route table too (so a wrong method is a 405, not a 404). */
+  /**
+   * Token bucket per principal (ADR-011 b). Identity is read cheaply from the
+   * session cookie BEFORE authentication runs, so unauthenticated and invalid
+   * callers spend the anonymous per-IP budget: probing for valid sessions or ids
+   * costs the prober, not everyone else.
+   */
+  function rateLimit(req: IncomingMessage, res: ServerResponse, route: RouteMeta): void {
+    const p = principalFromCookie(req.headers.cookie);
+    const who: { tier: Tier; key: string } =
+      p?.kind === 'clinician'
+        ? { tier: 'user', key: `user:${p.clinicianId}` }
+        : p?.kind === 'partner'
+          ? { tier: 'partner', key: `partner:${p.partnerId}` }
+          : { tier: 'anon', key: `ip:${resolveClient(req.socket.remoteAddress, flatHeaders(req), 'encrypted' in req.socket, o.trustedProxies).clientIp}` };
+    let decision;
+    try {
+      decision = limiter.check({ ...who, budget: route.budget, cost: route.cost });
+    } catch (err) {
+      // The limiter's STORE failed (in-process it can't; the Redis store of Ch 21 can).
+      o.log(contextLine(`[rate-limit] store unavailable (${errorMessage(err)}); ${route.template} fails ${route.onLimiterFailure}`));
+      if (route.onLimiterFailure === 'closed')
+        throw new ProblemError('service-unavailable', 'rate limiting is unavailable and this operation fails closed; retry shortly', {}, { 'Retry-After': '5' });
+      return; // fail OPEN: serve without a budget rather than turn a limiter blip into an outage
+    }
+    for (const [k, v] of Object.entries(rateLimitHeaders(decision))) res.setHeader(k, v);
+    if (!decision.allowed)
+      throw new ProblemError('too-many-requests', `rate limit exceeded for ${route.budget} requests; retry after ${decision.retryAfterSec} s`, {}, {
+        'Retry-After': String(decision.retryAfterSec),
+      });
+  }
+
+  /**
+   * The Ch 7-9 operational routes, in a route table too (so a wrong method is a 405,
+   * not a 404). Their query schemas are TOLERANT (unknown parameters ignored): they
+   * are not the public contract, and the Ch 8 leak lab varies query strings on purpose.
+   */
   function opsRouter(): Router {
     const r = new Router();
+    const tolerant = z.looseObject({});
 
-    r.on('GET', '/panel', async ({ res, url }) => {
-      const mode = parseQuery(panelModeParam, url.searchParams.get('mode') ?? o.defaultPanelMode, `mode must be one of ${PANEL_MODES.join(', ')}`);
+    r.on('GET', '/panel', { query: z.looseObject({ mode: z.enum(PANEL_MODES).optional() }) }, async ({ res, query }) => {
+      const mode = query.mode ?? o.defaultPanelMode;
       const started = performance.now();
       const score = await rankPanel(mode);
       send(res, 200, { score, mode, computeMs: Math.round(performance.now() - started) });
     });
 
-    r.on('GET', '/patient/{patientId}', async ({ res, req, params }) => {
+    r.on('GET', '/patient/{patientId}', { query: tolerant }, async ({ res, req, params }) => {
       // strict allow-list: user input becomes a FILE PATH here
       const parsedId = PatientIdSchema.safeParse(params[0]);
       if (!parsedId.success) throw new ProblemError('not-found', 'no such chart');
@@ -239,7 +324,7 @@ export function createV1Handler(o: V1Options): (req: IncomingMessage, res: Serve
       }
     });
 
-    r.on('GET', '/metrics', async ({ res }) => {
+    r.on('GET', '/metrics', { query: tolerant }, async ({ res }) => {
       const mem = process.memoryUsage();
       send(
         res,
@@ -251,12 +336,17 @@ export function createV1Handler(o: V1Options): (req: IncomingMessage, res: Serve
           uvThreadpoolSize: Number(process.env.UV_THREADPOOL_SIZE ?? 4),
           responses: Object.fromEntries(responses), // route template × status family, since start
           idempotency: deps.idempotency.stats(), // replay / inFlight rising = clients retrying
+          // Ch 11 (book §5: "the metric IS how you operate the thing")
+          apiVersions, // unversioned → 0 is the sunset gate
+          rateLimit: limiter.stats(), // 429s per key: a rising line on a quiet key is abuse starting
+          cursors: { decodeFailures: deps.cursors.failures }, // a spike: client bug or tampering probe
+          deprecations: deps.deprecations.stats(), // reads of deprecated fields: the contract-phase gate
         },
         { 'Cache-Control': 'no-store' },
       );
     });
 
-    r.on('GET', '/exports/encounters', async ({ req, res }) => {
+    r.on('GET', '/exports/encounters', { query: tolerant }, async ({ req, res }) => {
       if (!o.db) throw new ProblemError('service-unavailable', 'exports need a database (DATABASE_URL) on this instance');
       const actor = requireActor(req);
       if (activeExports >= exportMaxConcurrent)
@@ -270,8 +360,8 @@ export function createV1Handler(o: V1Options): (req: IncomingMessage, res: Serve
       }
     });
 
-    r.on('POST', '/fhir/bundles/analyze', async ({ req, res, url }) => {
-      const mode: FhirMode = parseQuery(fhirModeParam, url.searchParams.get('mode') ?? 'transfer', `mode must be one of ${FHIR_MODES.join(', ')}`);
+    r.on('POST', '/fhir/bundles/analyze', { query: z.looseObject({ mode: z.enum(FHIR_MODES).optional() }) }, async ({ req, res, query }) => {
+      const mode: FhirMode = query.mode ?? 'transfer';
       const body = await readBody(req, o.fhirMaxBodyBytes);
       const started = performance.now();
       const result = await analyzeFhirBundle(body, mode, o.pools.cpu());
@@ -279,11 +369,11 @@ export function createV1Handler(o: V1Options): (req: IncomingMessage, res: Serve
     });
 
     if (o.labRoutes) {
-      r.on('GET', '/lab/exports/encounters/naive', async ({ req, res }) => {
+      r.on('GET', '/lab/exports/encounters/naive', { query: tolerant }, async ({ req, res }) => {
         if (!o.db) throw new ProblemError('service-unavailable', 'needs a database');
         await naiveEncounterExport(res, requireActor(req).providerId, { pool: o.db, maxRows: 0, timeCapMs: 0, log: o.log });
       });
-      r.on('GET', '/lab/pbkdf2', async ({ res }) => {
+      r.on('GET', '/lab/pbkdf2', { query: tolerant }, async ({ res }) => {
         // Async API, but it runs on one of the libuv pool's threads (default 4).
         const started = performance.now();
         await new Promise<void>((resolve, reject) =>
@@ -291,7 +381,7 @@ export function createV1Handler(o: V1Options): (req: IncomingMessage, res: Serve
         );
         send(res, 200, { ms: Math.round(performance.now() - started) });
       });
-      r.on('POST', '/lab/claims/naive', async ({ req, res }) => naiveSubmitClaim(req, res, deps));
+      r.on('POST', '/lab/claims/naive', { query: tolerant }, async ({ req, res }) => naiveSubmitClaim(req, res, deps));
     }
     return r;
   }
@@ -310,11 +400,16 @@ export function createV1Handler(o: V1Options): (req: IncomingMessage, res: Serve
   }
 }
 
-function toParsedRequest(req: IncomingMessage, url: URL, body: Buffer): ParsedRequest {
+function flatHeaders(req: IncomingMessage): Record<string, string> {
   const headers: Record<string, string> = {};
   for (const [name, value] of Object.entries(req.headers)) {
     if (value !== undefined) headers[name] = Array.isArray(value) ? value.join(', ') : value;
   }
+  return headers;
+}
+
+function toParsedRequest(req: IncomingMessage, url: URL, body: Buffer): ParsedRequest {
+  const headers = flatHeaders(req);
   return {
     method: req.method ?? 'GET',
     target: req.url ?? '/',

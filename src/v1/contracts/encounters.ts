@@ -54,14 +54,28 @@ export type CreateEncounterRequest = z.output<ReturnType<typeof createEncounterR
  * PUT /encounters/{id}: the EDITABLE representation, replaced as a whole (Ch 10).
  * patientId, status and the server-owned fields are not editable here, so sending
  * them is a 422 (strict), not a silent no-op.
+ *
+ * Ch 11 EXPAND phase of the `note` → `noteContent` rename (Ex 4): the input is
+ * WIDENED (a safe change) to accept either name. Old clients keep sending `note`;
+ * new ones send `noteContent`. Both at once must agree. The domain sees one `note`.
  */
+const NoteText = z.string().max(20_000);
 export function replaceEncounterRequest(gate: ReasonGate = 'safe') {
-  return z.strictObject({
-    reason: reasonSchema(gate),
-    durationMinutes: z.number().int().min(5).max(480),
-    scheduledFor: z.iso.datetime({ offset: true }),
-    note: z.string().max(20_000),
-  });
+  return z
+    .strictObject({
+      reason: reasonSchema(gate),
+      durationMinutes: z.number().int().min(5).max(480),
+      scheduledFor: z.iso.datetime({ offset: true }),
+      note: NoteText.optional(),
+      noteContent: NoteText.optional(),
+    })
+    .superRefine((v, ctx) => {
+      if (v.note === undefined && v.noteContent === undefined)
+        ctx.addIssue({ code: 'custom', path: ['noteContent'], message: 'noteContent is required (or the deprecated note)' });
+      if (v.note !== undefined && v.noteContent !== undefined && v.note !== v.noteContent)
+        ctx.addIssue({ code: 'custom', path: ['note'], message: 'note (deprecated) and noteContent disagree; send noteContent only' });
+    })
+    .transform((v) => ({ reason: v.reason, durationMinutes: v.durationMinutes, scheduledFor: v.scheduledFor, note: v.noteContent ?? v.note ?? '' }));
 }
 export type ReplaceEncounterRequest = z.output<ReturnType<typeof replaceEncounterRequest>>;
 
@@ -71,7 +85,9 @@ export interface EncounterResponse {
   reason: string;
   durationMinutes: number;
   scheduledFor: string;
+  /** DEPRECATED (Ch 11): same value as noteContent. Removed only when its read metric is zero (ADR-011 c). */
   note: string;
+  noteContent: string;
   status: Encounter['status'];
   createdAt: string;
   updatedAt: string;
@@ -85,7 +101,8 @@ export function toEncounterResponse(e: Encounter): EncounterResponse {
     reason: e.reason,
     durationMinutes: e.durationMinutes,
     scheduledFor: e.scheduledFor.toISOString(),
-    note: e.note,
+    note: e.note, // EXPAND: dual-emit, identical values
+    noteContent: e.note,
     status: e.status,
     createdAt: e.createdAt.toISOString(),
     updatedAt: e.updatedAt.toISOString(),

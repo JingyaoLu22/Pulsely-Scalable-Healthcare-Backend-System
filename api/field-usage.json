@@ -1,0 +1,28 @@
+{
+  "$comment": "Usage of deprecated fields, exported from /metrics.deprecations. The removal gate for the contract step of expand/contract (Ch 11 Ex 4, ADR-011 c): labs/tools/contract-guard.ts fails the build if a field listed here is removed from api/openapi.yaml while uses > 0.",
+  "exportedAt": "2026-11-29T15:09:18.299Z",
+  "source": "labs/ch11/export-field-usage.ts: a synthetic client fleet with a fixed mix (no real traffic)",
+  "fields": {
+    "Encounter.note": {
+      "direction": "response",
+      "replacement": "noteContent",
+      "deprecatedOn": "2026-11-29",
+      "uses": 80,
+      "byClient": {
+        "portal-ios/4.2.0": 30,
+        "portal-android/4.1.7": 20,
+        "clinician-web/2.0.3": 20,
+        "(unidentified)": 10
+      }
+    },
+    "ReplaceEncounter.note": {
+      "direction": "request",
+      "replacement": "noteContent",
+      "deprecatedOn": "2026-11-29",
+      "uses": 5,
+      "byClient": {
+        "clinician-web/2.0.3": 5
+      }
+    }
+  }
+}

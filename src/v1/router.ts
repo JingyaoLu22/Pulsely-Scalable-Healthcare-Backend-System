@@ -1,41 +1,72 @@
 /**
- * A route table: (method + path template) → handler (Ch 10 §4 "routing
- * mechanics"). It exists for METHOD semantics:
+ * A route table: (method + path template) → (spec, handler) (Ch 10 §4 "routing
+ * mechanics"; Ch 11 adds the spec).
  *
+ * METHOD semantics (Ch 10):
  *   - a path that matches with a method the resource doesn't support is a 405
  *     with `Allow` ("this resource exists, the verb doesn't"), not a 404;
- *   - HEAD is answered wherever GET is (RFC 9110 §9.3.2: same headers, no body),
- *     when the table is built with `autoHead`.
+ *   - HEAD is answered wherever GET is (RFC 9110 §9.3.2), when built with `autoHead`.
+ *
+ * The SPEC (Ch 11): every route DECLARES
+ *   - its query schema, parsed BEFORE the handler runs: the handler receives a
+ *     typed `query`, never `url.searchParams`; a bad or unknown parameter is a 400
+ *     with field-level issues (the book's validation "middleware", without a framework);
+ *   - its rate-limit cost and budget, and what happens if the limiter itself fails.
  *
  * Templates are written exactly as in api/openapi.yaml (`/encounters/{encounterId}`),
  * so a test can prove the server's routes and the published contract are the
- * same set. The template, not the raw path, is also the metrics label: one
- * series per route, not one per encounter id (§5 "route template + status family").
- * (Express arrives in Ch 13; this is deliberately not a framework, just the dispatch rule.)
+ * same set, and the template is the metrics label (one series per route, not per id).
  */
 import type { IncomingMessage, ServerResponse } from 'node:http';
+import type { z } from 'zod';
 import { ProblemError } from '../lib/problem.js';
+import { parseQuery } from './boundary.js';
+import type { Budget } from './rate-limit.js';
 
-export interface RouteContext {
+export interface BaseContext {
   req: IncomingMessage;
   res: ServerResponse;
   url: URL;
   /** Values of the template's `{params}`, in order. */
   params: readonly string[];
 }
-export type RouteHandler = (c: RouteContext) => Promise<void>;
+export interface RouteContext<Q> extends BaseContext {
+  /** The parsed query: the schema's OUTPUT type. */
+  query: Q;
+}
+
+export interface RouteSpec<Q> {
+  /** Query parameters (a strict schema on contract routes: unknown parameters are rejected). */
+  query: z.ZodType<Q>;
+  /** Rate-limit tokens per call (ADR-011): point read 1, list 2, search 5. Default 1. */
+  cost?: number;
+  /** Read or write allowance. Default: GET/HEAD read, everything else write. */
+  budget?: Budget;
+  /** If the limiter's store is unavailable: serve anyway ('open', default) or refuse with 503 ('closed'). */
+  onLimiterFailure?: 'open' | 'closed';
+}
+
+/** What the dispatcher needs to know before running the route (rate limiting). */
+export interface RouteMeta {
+  template: string;
+  cost: number;
+  budget: Budget;
+  onLimiterFailure: 'open' | 'closed';
+}
 
 interface Route {
   method: string;
   template: string;
   pattern: RegExp;
-  handler: RouteHandler;
+  meta: RouteMeta;
+  run: (c: BaseContext) => Promise<void>;
 }
 
 export interface RouteMatch {
-  handler: RouteHandler;
+  meta: RouteMeta;
   params: string[];
-  template: string;
+  /** Validate the query, then run the handler. */
+  run: (c: BaseContext) => Promise<void>;
 }
 
 /** `/a/{id}/b` → /^\/a\/([^/]+)\/b$/. A parameter is one non-empty path segment. */
@@ -48,8 +79,16 @@ export class Router {
   private readonly table: Route[] = [];
   constructor(private readonly opts: { autoHead?: boolean } = {}) {}
 
-  on(method: string, template: string, handler: RouteHandler): this {
-    this.table.push({ method, template, pattern: compileTemplate(template), handler });
+  on<Q>(method: string, template: string, spec: RouteSpec<Q>, handler: (c: RouteContext<Q>) => Promise<void>): this {
+    const budget = spec.budget ?? (method === 'GET' || method === 'HEAD' ? 'read' : 'write');
+    this.table.push({
+      method,
+      template,
+      pattern: compileTemplate(template),
+      meta: { template, cost: spec.cost ?? 1, budget, onLimiterFailure: spec.onLimiterFailure ?? 'open' },
+      // the schema and the handler are closed over together, so `query` is typed as Q without a cast
+      run: (c) => handler({ ...c, query: parseQuery(spec.query, Object.fromEntries(c.url.searchParams)) }),
+    });
     return this;
   }
 
@@ -59,12 +98,12 @@ export class Router {
   }
 
   /** Every (method, template) pair, for the spec-conformance test. */
-  routes(): Array<{ method: string; template: string }> {
-    return this.table.map(({ method, template }) => ({ method, template }));
+  routes(): Array<{ method: string; template: string; cost: number; budget: Budget; onLimiterFailure: 'open' | 'closed' }> {
+    return this.table.map(({ method, meta }) => ({ method, ...meta }));
   }
 
   /**
-   * The handler for (method, path); `undefined` when no route has this PATH at
+   * The route for (method, path); `undefined` when no route has this PATH at
    * all (the caller falls through). Throws a 405 ProblemError when the path is
    * known but the method isn't.
    */
@@ -80,6 +119,6 @@ export class Router {
       throw new ProblemError('method-not-allowed', `${method} is not supported on ${path}; use ${allow}`, {}, { Allow: allow });
     }
     const m = route.pattern.exec(path);
-    return { handler: route.handler, params: m ? m.slice(1).map((g) => g ?? '') : [], template: route.template };
+    return { meta: route.meta, params: m ? m.slice(1).map((g) => g ?? '') : [], run: route.run };
   }
 }

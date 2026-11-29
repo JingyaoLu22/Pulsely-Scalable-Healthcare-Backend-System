@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 400" font-family="system-ui, sans-serif" font-size="12">
+<rect width="720" height="400" fill="#fff"/>
+<text x="64" y="22" font-size="15" font-weight="600" fill="#111">Page latency vs depth: OFFSET climbs, KEYSET stays flat</text>
+<text x="64" y="38" fill="#555">Postgres server execution time (EXPLAIN ANALYZE), 300,000-entry chart timeline, 20 rows per page</text>
+<line x1="64" x2="696" y1="344.0" y2="344.0" stroke="#e5e5e5"/><text x="56" y="348.0" text-anchor="end" fill="#555">0 ms</text>
+<line x1="64" x2="696" y1="270.0" y2="270.0" stroke="#e5e5e5"/><text x="56" y="274.0" text-anchor="end" fill="#555">10 ms</text>
+<line x1="64" x2="696" y1="196.0" y2="196.0" stroke="#e5e5e5"/><text x="56" y="200.0" text-anchor="end" fill="#555">20 ms</text>
+<line x1="64" x2="696" y1="122.0" y2="122.0" stroke="#e5e5e5"/><text x="56" y="126.0" text-anchor="end" fill="#555">30 ms</text>
+<line x1="64" x2="696" y1="48.0" y2="48.0" stroke="#e5e5e5"/><text x="56" y="52.0" text-anchor="end" fill="#555">40 ms</text>
+<text x="64.0" y="362" text-anchor="middle" fill="#555">0</text>
+<text x="169.3" y="362" text-anchor="middle" fill="#555">2,500</text>
+<text x="274.7" y="362" text-anchor="middle" fill="#555">5,000</text>
+<text x="380.0" y="362" text-anchor="middle" fill="#555">7,500</text>
+<text x="485.3" y="362" text-anchor="middle" fill="#555">10,000</text>
+<text x="590.7" y="362" text-anchor="middle" fill="#555">12,500</text>
+<text x="696.0" y="362" text-anchor="middle" fill="#555">15,000</text>
+<text x="380" y="386" text-anchor="middle" fill="#333">page number (OFFSET = (page − 1) × 20)</text>
+<path d="M64.0,343.8 L64.4,343.8 L68.2,342.6 L85.1,338.4 L106.1,332.8 L169.3,309.3 L241.0,291.4 L274.7,274.4 L380.0,245.3 L485.3,208.4 L590.7,169.7 L696.0,124.8" fill="none" stroke="#c2410c" stroke-width="2"/><circle cx="64.0" cy="343.8" r="3" fill="#c2410c"/><circle cx="64.4" cy="343.8" r="3" fill="#c2410c"/><circle cx="68.2" cy="342.6" r="3" fill="#c2410c"/><circle cx="85.1" cy="338.4" r="3" fill="#c2410c"/><circle cx="106.1" cy="332.8" r="3" fill="#c2410c"/><circle cx="169.3" cy="309.3" r="3" fill="#c2410c"/><circle cx="241.0" cy="291.4" r="3" fill="#c2410c"/><circle cx="274.7" cy="274.4" r="3" fill="#c2410c"/><circle cx="380.0" cy="245.3" r="3" fill="#c2410c"/><circle cx="485.3" cy="208.4" r="3" fill="#c2410c"/><circle cx="590.7" cy="169.7" r="3" fill="#c2410c"/><circle cx="696.0" cy="124.8" r="3" fill="#c2410c"/>
+<path d="M64.0,343.9 L64.4,343.9 L68.2,343.9 L85.1,343.9 L106.1,343.9 L169.3,343.9 L241.0,343.9 L274.7,343.9 L380.0,343.9 L485.3,343.9 L590.7,343.9 L696.0,343.9" fill="none" stroke="#1d4ed8" stroke-width="2"/><circle cx="64.0" cy="343.9" r="3" fill="#1d4ed8"/><circle cx="64.4" cy="343.9" r="3" fill="#1d4ed8"/><circle cx="68.2" cy="343.9" r="3" fill="#1d4ed8"/><circle cx="85.1" cy="343.9" r="3" fill="#1d4ed8"/><circle cx="106.1" cy="343.9" r="3" fill="#1d4ed8"/><circle cx="169.3" cy="343.9" r="3" fill="#1d4ed8"/><circle cx="241.0" cy="343.9" r="3" fill="#1d4ed8"/><circle cx="274.7" cy="343.9" r="3" fill="#1d4ed8"/><circle cx="380.0" cy="343.9" r="3" fill="#1d4ed8"/><circle cx="485.3" cy="343.9" r="3" fill="#1d4ed8"/><circle cx="590.7" cy="343.9" r="3" fill="#1d4ed8"/><circle cx="696.0" cy="343.9" r="3" fill="#1d4ed8"/>
+<text x="690.0" y="114.8" text-anchor="end" fill="#c2410c" font-weight="600">OFFSET</text>
+<text x="690.0" y="333.9" text-anchor="end" fill="#1d4ed8" font-weight="600">KEYSET</text>
+</svg>

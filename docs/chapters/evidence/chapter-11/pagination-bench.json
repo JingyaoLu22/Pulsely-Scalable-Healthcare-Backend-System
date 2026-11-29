@@ -1,0 +1,122 @@
+[
+  {
+    "page": 1,
+    "offset": 0,
+    "offsetMs": 0.4015420000000063,
+    "keysetMs": 0.36129199999999173,
+    "offsetExec": 0.023,
+    "keysetExec": 0.01,
+    "offsetBuf": 4,
+    "keysetBuf": 4
+  },
+  {
+    "page": 10,
+    "offset": 180,
+    "offsetMs": 0.3642499999999984,
+    "keysetMs": 0.34874999999999545,
+    "offsetExec": 0.028,
+    "keysetExec": 0.015,
+    "offsetBuf": 14,
+    "keysetBuf": 5
+  },
+  {
+    "page": 100,
+    "offset": 1980,
+    "offsetMs": 0.4698750000000018,
+    "keysetMs": 0.34216599999999175,
+    "offsetExec": 0.187,
+    "keysetExec": 0.013,
+    "offsetBuf": 119,
+    "keysetBuf": 4
+  },
+  {
+    "page": 500,
+    "offset": 9980,
+    "offsetMs": 1.13654200000002,
+    "keysetMs": 0.34199999999998454,
+    "offsetExec": 0.76,
+    "keysetExec": 0.008,
+    "offsetBuf": 581,
+    "keysetBuf": 4
+  },
+  {
+    "page": 1000,
+    "offset": 19980,
+    "offsetMs": 1.7353750000000048,
+    "keysetMs": 0.316250000000025,
+    "offsetExec": 1.514,
+    "keysetExec": 0.008,
+    "offsetBuf": 1161,
+    "keysetBuf": 5
+  },
+  {
+    "page": 2500,
+    "offset": 49980,
+    "offsetMs": 3.960374999999999,
+    "keysetMs": 0.33579199999996945,
+    "offsetExec": 4.688,
+    "keysetExec": 0.012,
+    "offsetBuf": 2901,
+    "keysetBuf": 4
+  },
+  {
+    "page": 4200,
+    "offset": 83980,
+    "offsetMs": 6.5722920000000045,
+    "keysetMs": 0.5111670000000004,
+    "offsetExec": 7.109,
+    "keysetExec": 0.011,
+    "offsetBuf": 4871,
+    "keysetBuf": 5
+  },
+  {
+    "page": 5000,
+    "offset": 99980,
+    "offsetMs": 7.889375000000086,
+    "keysetMs": 0.4303340000000162,
+    "offsetExec": 9.409,
+    "keysetExec": 0.008,
+    "offsetBuf": 5797,
+    "keysetBuf": 4
+  },
+  {
+    "page": 7500,
+    "offset": 149980,
+    "offsetMs": 12.387958000000026,
+    "keysetMs": 0.48354200000005676,
+    "offsetExec": 13.342,
+    "keysetExec": 0.011,
+    "offsetBuf": 8696,
+    "keysetBuf": 4
+  },
+  {
+    "page": 10000,
+    "offset": 199980,
+    "offsetMs": 16.682792000000063,
+    "keysetMs": 0.34529200000019955,
+    "offsetExec": 18.329,
+    "keysetExec": 0.009,
+    "offsetBuf": 11594,
+    "keysetBuf": 4
+  },
+  {
+    "page": 12500,
+    "offset": 249980,
+    "offsetMs": 21.144041000000016,
+    "keysetMs": 0.35670799999979863,
+    "offsetExec": 23.557,
+    "keysetExec": 0.01,
+    "offsetBuf": 14492,
+    "keysetBuf": 5
+  },
+  {
+    "page": 15000,
+    "offset": 299980,
+    "offsetMs": 27.490625000000136,
+    "keysetMs": 0.3429590000000644,
+    "offsetExec": 29.622,
+    "keysetExec": 0.007,
+    "offsetBuf": 17391,
+    "keysetBuf": 7
+  }
+]

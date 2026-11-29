@@ -5,10 +5,10 @@
 
 ## Current state
 
-- **Current chapter:** Ch 11 (next)
-- **Last verified checkpoint:** `chapter-10`
-- **Pulsely stage:** **v1 with a published contract** (Ch 10: `api/openapi.yaml`, OpenAPI 3.1, Spectral-clean, conformance-tested against the running server; patients / encounters (ETag, 304, If-Match 412/428) / appointment slots + booking (409) / claims (`Idempotency-Key`, replay-safe); keyset pagination; ONE problem+json chokepoint (RFC 9457 registry, `X-Request-Id` = `instance`); 405 + Allow, HEAD, 406; /metrics by route template × status family; ADR-010) on top of a typed perimeter (Ch 9: zod parse gate on every edge: bodies, query params, env at boot (exit 78), FHIR payloads; `POST /encounters` + `POST /claims` with request/response DTOs and branded domain types; vitals gated; 0 unaudited `as`/`any`/`!` in src, enforced by a ratchet test) and hardened (`src/v1/`, node:http: streaming audited `/exports/encounters` from a pg cursor with row/time/concurrency caps; AsyncLocalStorage request context; bounded LRU chart cache; piscina CPU pool with zero-copy FHIR bundle hand-off; graceful-shutdown state machine per ADR-008; /panel, /patient/:id, /metrics; delegates all v0 routes to v0's createApp). v0 complete: raw `node:net` server, hand-parsed HTTP/1.1, in-memory store, three-meter stats, readiness-flip drain, TCP backpressure, TLS on the internal hop; behind an Envoy edge (TLS 1.3, h2/h3, L7 round-robin, active readiness checks, re-encryption)
-- **Lab services required right now:** Docker (Linux lab containers for OS-level experiments: `labs/ch03/Dockerfile`, `labs/ch04/Dockerfile` with JDK 25 + Node 26); **lab Postgres** (`infrastructure/lab/compose.yaml`, `127.0.0.1:5433`, seeded by `db/lab/ch08_*.sql`; the host's 5432 is the user's Postgres.app, leave it alone)
+- **Current chapter:** Ch 12 (next)
+- **Last verified checkpoint:** `chapter-11`
+- **Pulsely stage:** **v1, versioned and evolving** (Ch 11: contract under `/v1`, the Ch 10 paths a deprecated alias with `Deprecation`/`Sunset`/`Link`; keyset pagination on every collection over allow-listed total orders with HMAC-signed, scoped cursors; declared strict query schemas parsed before every handler; per-principal token buckets (anon/user/partner tiers, read/write budgets, cost 1/2/5, `RateLimit-*` everywhere, 429 + Retry-After, fail-open reads / fail-closed claims); `GET /v1/orders` (+ an integration-partner principal) and `GET /v1/search/patients`; `note` → `noteContent` in its expand phase with a usage metric and a CI contract guard; ADR-011) on top of a published contract (Ch 10: `api/openapi.yaml`, OpenAPI 3.1, Spectral-clean, conformance-tested against the running server; patients / encounters (ETag, 304, If-Match 412/428) / appointment slots + booking (409) / claims (`Idempotency-Key`, replay-safe); keyset pagination; ONE problem+json chokepoint (RFC 9457 registry, `X-Request-Id` = `instance`); 405 + Allow, HEAD, 406; /metrics by route template × status family; ADR-010) on top of a typed perimeter (Ch 9: zod parse gate on every edge: bodies, query params, env at boot (exit 78), FHIR payloads; `POST /encounters` + `POST /claims` with request/response DTOs and branded domain types; vitals gated; 0 unaudited `as`/`any`/`!` in src, enforced by a ratchet test) and hardened (`src/v1/`, node:http: streaming audited `/exports/encounters` from a pg cursor with row/time/concurrency caps; AsyncLocalStorage request context; bounded LRU chart cache; piscina CPU pool with zero-copy FHIR bundle hand-off; graceful-shutdown state machine per ADR-008; /panel, /patient/:id, /metrics; delegates all v0 routes to v0's createApp). v0 complete: raw `node:net` server, hand-parsed HTTP/1.1, in-memory store, three-meter stats, readiness-flip drain, TCP backpressure, TLS on the internal hop; behind an Envoy edge (TLS 1.3, h2/h3, L7 round-robin, active readiness checks, re-encryption)
+- **Lab services required right now:** Docker (Linux lab containers for OS-level experiments: `labs/ch03/Dockerfile`, `labs/ch04/Dockerfile` with JDK 25 + Node 26); **lab Postgres** (`infrastructure/lab/compose.yaml`, `127.0.0.1:5433`, seeded by `db/lab/ch08_*.sql` and `db/lab/ch11_timeline.sql` (1M-row timeline for the pagination benchmark); the host's 5432 is the user's Postgres.app, leave it alone)
 
 ## Chapter status
 
@@ -25,7 +25,7 @@
 | 08 | Streams, Memory, Workers, Shutdown | ✅ done | `chapter-08` | 82/82 vitest (3×); 5M-row export flat at 85–87 MB RSS for 157 s in a 512 MB container, naive OOM exit 133 (V8) / 137 (kernel); SIGTERM under 16 concurrent exports: 0 dropped, `drained N request(s) in M ms`, every export audited; Map leak +14.5 MB/3k req → LRU flat; Buffer leak in external only; transfer: loop p99 208 → 4.3 ms, chart p99 309 → 21 ms, clone trap 622 ms | ADR-008; Postgres borrowed on credit; 2 shutdown bugs found + regression-tested |
 | 09 | TypeScript & JVM Contrast | ✅ done | `chapter-09` | 113/113 vitest (3×) + typecheck proofs (`@ts-expect-error` fails if the brand is removed); audit risk surface 38 → 0; ReDoS 29-byte payload: unrelated p99 1,476 ms (naive) / 1,628 ms (length-bounded) → 5.6 ms (bound + linear regex); 10k in flight: pool-200 p50 2.6 s, platform threads 10,029 / 1.17 GB, virtual 40 threads, Node 7 | ADR-009; zod 4.6.7; book erratum `"150.00"*2` is 300 |
 | 10 | APIs as Contracts: REST | ✅ done | `chapter-10` | 167/167 vitest (3×); contract test: routes == spec (14 ops), 76/76 (op, status) pairs observed + schema-valid; Spectral clean, all 5 custom rules proven to fire; rename drill fails the build; lost-response drill 60 → 10 claims/submissions; 50 concurrent same-key → 1 claim | ADR-010; Spectral/ajv/yaml dev-only; garbage-cookie 500 → 401 found + fixed |
-| 11 | Versioning, Pagination, Validation, Rate Limiting | pending | | | |
+| 11 | Versioning, Pagination, Validation, Rate Limiting | ✅ done | `chapter-11` | 206/206 vitest (3×); contract 17 ops / 106 statuses all observed; Postgres 300k timeline: OFFSET 0.023 → 29.6 ms, buffers 4 → 17,391 by page 15,000, KEYSET flat 0.007–0.015 ms / 4–7 buffers; offset dup on insert + skip on delete, created_at-only keyset skips ties; fixed window 2.00× at the seam; 2 instances leak 1.99×; contract guard fails on early removal of `note` (80 reads) | ADR-011; `/v1` + deprecated alias; partner tier; Ch 9/10 suites pass unchanged on the alias |
 | 12 | GraphQL, gRPC, Webhooks | pending | | | |
 | 13 | Express From First Principles | pending | | | |
 | 14 | NestJS & DI | pending | | | |
@@ -70,12 +70,14 @@ npm run start:v0         # Pulsely v0 on 0.0.0.0:3000 (env: PORT, HOST, PULSELY_
                          #   PULSELY_GRACEFUL=0, PULSELY_DRAIN_TIMEOUT_MS, PULSELY_STATS_INTERVAL_MS; kill -USR2 <pid> for stats)
 npm run start:v1         # Pulsely v1 on 0.0.0.0:3100 (node:http; env list at the top of src/v1/main.ts)
 npm run lint:api         # Spectral on api/openapi.yaml (the contract, Ch 10); fails on any warning
+npx tsx labs/tools/contract-guard.ts               # Ch 11: deprecated fields vs api/field-usage.json (also run by the tests)
 npx tsx labs/ch10/lost-response.ts                 # the §1 double-claim incident: naive vs Idempotency-Key
+PULSELY_CURSOR_SECRET=$(openssl rand -hex 32) npm run start:v1   # Ch 11: a SHARED cursor secret (else per-process + warning)
 DATABASE_URL=postgres://pulsely:devpassword@127.0.0.1:5433/pulsely npm run start:v1   # + /exports/encounters
 npm run build            # plain JS in dist/ (runs on bare node, e.g. in the Linux lab container)
 node dist/labs/tools/loadgen.js <hold|load|upload|stream> ...   # raw-socket load generator
 curl -s localhost:3000/patients/p-1001
-curl -si localhost:3100/encounters -H 'Cookie: pulsely_session=sess-reyes'     # v1 contract routes need a lab session
+curl -si localhost:3100/v1/encounters -H 'Cookie: pulsely_session=sess-reyes'  # the contract is under /v1 (Ch 11); /encounters is a deprecated alias
 ```
 
 The edge (Ch 6):
@@ -112,11 +114,15 @@ Deliberate v0 limitations, each with the chapter that resolves it:
 - v0 bodies are buffered with `Buffer.concat` per chunk (O(n²)); kept as the Part I artifact. v1 collects chunks once and streams exports (Ch 8).
 - ~~v1's offload pools are minimal~~ piscina (bounded queue) in Ch 8; task timeouts / load shedding → Ch 30/33.
 - The Ch 6 edge still routes to v0, not v1: v1 has no TLS listener (ADR-006 requires re-encryption) → switch the edge to the Express service in Ch 13.
-- Export audit is best-effort (logged, not retried) → outbox, Ch 34. Exports > 1M rows / 25 s are refused/truncated → async jobs, Ch 26. Export concurrency cap is per process → Ch 11/21.
+- Export audit is best-effort (logged, not retried) → outbox, Ch 34. Exports > 1M rows / 25 s are refused/truncated → async jobs, Ch 26. Export concurrency cap is per process → Ch 21.
+- **Rate limiting is per instance** (in-process buckets: measured 1.99× behind 2 instances) → shared atomic Redis/Lua store, Ch 21; login limits when /login exists (Ch 21/32); edge per-IP flood limits → Ch 29/33.
+- Cursor secret has no rotation grace; cursors don't expire → Ch 31. The in-memory stores page in O(n log n); keyset's flat cost is shown in the lab Postgres only → Part IV.
+- Integration partners use the lab cookie stub (`sess-acme-labs`) → client credentials / mTLS, Ch 32. `Pulsely-Client` is self-declared (affects only the deprecation estimate).
+- Expand/contract in progress: `note` (deprecated) + `noteContent`; remove `note` only when `api/field-usage.json` shows 0 uses (CI guard). The unversioned alias sunsets no earlier than 2027-05-31 and only when `/metrics.apiVersions.unversioned` ≈ 0.
 - ~~ADR-008 assumes `Idempotency-Key`~~ `POST /claims` requires one since Ch 10. The dedup store is in memory, per process, and not transactional with the claim → Ch 25. A clearinghouse failure after submission releases the key and can double-submit on retry → outbox, Ch 26. `POST /encounters` is not keyed.
 - ~~Ad hoc errors, 404 for wrong methods~~ fixed in Ch 10 (problem+json chokepoint, 405 + Allow).
 - Encounters/claims/slots are in memory per process (Part IV); claims not yet limited to signed encounters (no status transitions) → Ch 16+.
-- Pagination cursors are unsigned base64; no offset-vs-keyset measurement yet → Ch 11. No versioning/deprecation policy yet → Ch 11.
+- ~~Unsigned cursors, no offset-vs-keyset measurement, no versioning policy~~ done in Ch 11 (ADR-011).
 - v0's own routes (vitals, chart, documents, formulary) are outside `api/openapi.yaml`, and `Accept` is only negotiated on contract routes → Ch 13 (Express service).
 - `WWW-Authenticate: Cookie …` is a lab stand-in (not a registered scheme) → `Bearer`, Ch 32. Per-tenant idempotency-key quotas need tenancy → Ch 32.
 - Route metrics are a JSON counter map on /metrics, not Prometheus series → Ch 34.
@@ -131,7 +137,8 @@ Deliberate v0 limitations, each with the chapter that resolves it:
 | [ADR-006](docs/adr/ADR-006-edge-tls-termination-with-re-encryption.md) | Edge TLS termination with re-encryption to upstream | 6 | Accepted (implemented) |
 | [ADR-008](docs/adr/ADR-008-graceful-shutdown-and-connection-draining.md) | Graceful-shutdown & connection-draining policy | 8 | Accepted (process side implemented + validated; platform wiring Ch 36) |
 | [ADR-009](docs/adr/ADR-009-type-the-api-boundary-and-validate-at-runtime.md) | Type the API boundary, validate at runtime | 9 | Accepted (implemented; ratchet-enforced) |
-| [ADR-010](docs/adr/ADR-010-resource-model-and-error-format.md) | Resource model & error format | 10 | Accepted (implemented; conformance-tested) |
+| [ADR-010](docs/adr/ADR-010-resource-model-and-error-format.md) | Resource model & error format | 10 | Accepted (implemented; conformance-tested); amended by ADR-011 |
+| [ADR-011](docs/adr/ADR-011-keyset-pagination-and-rate-limit-policy.md) | Keyset pagination, rate-limit policy, versioning & evolution | 11 | Accepted (implemented; distributed limiter Ch 21) |
 
 ## Session log
 
@@ -157,3 +164,11 @@ Deliberate v0 limitations, each with the chapter that resolves it:
   405/406 mislabelled in /metrics; a garbage session cookie was a 500 (prototype
   lookup), now 401. Spectral rules are proven able to fail. Two unmeasured
   numbers in the ADR draft were corrected before commit (76 pairs, not 105).
+- **2026-11-29 (Ch 11):** Versioned the contract (`/v1`, deprecated alias), keyset
+  everywhere with signed scoped cursors, declarative query validation, token-bucket
+  limits with a partner tier, `/v1/orders` + patient search, and the `note` →
+  `noteContent` expand phase with a CI contract guard. Benchmarked offset vs keyset
+  on a 1M-row lab Postgres timeline. Honest findings recorded: a "100/min" token
+  bucket allows 199 in one minute (burst + refill), and two own measurement bugs
+  (a drill that stopped paging early; a seed whose ties weren't ties) were caught
+  before they reached the docs.

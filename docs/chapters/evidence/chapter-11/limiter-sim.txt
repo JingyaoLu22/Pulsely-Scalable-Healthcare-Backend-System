@@ -1,0 +1,17 @@
+limit 100 per 60 s · deterministic simulation (fake clock) · node v26.5.0
+
+A. seam burst: 100 at 01:59.9 + 100 at 02:00.0 (200 within 0.2 s)
+  fixed window             allowed  200   max in any 60 s:  200   ← 2.00x the limit
+  sliding-window counter   allowed  101   max in any 60 s:  101   ← 1.01x the limit
+  token bucket (Pulsely)   allowed  100   max in any 60 s:  100
+
+B. steady overload: 5 req/s for 5 min (1,500 requests, 3x the limit)
+  fixed window             allowed  500   max in any 60 s:  100
+  sliding-window counter   allowed  500   max in any 60 s:  100
+  token bucket (Pulsely)   allowed  599   max in any 60 s:  199   ← 1.99x the limit
+
+C. a quiet client wakes up and fires 150 at once
+  fixed window             allowed  100   max in any 60 s:  100
+  sliding-window counter   allowed  100   max in any 60 s:  100
+  token bucket (Pulsely)   allowed  100   max in any 60 s:  100
+

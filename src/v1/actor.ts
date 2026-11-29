@@ -8,7 +8,7 @@
  */
 import type { IncomingMessage } from 'node:http';
 import { ProblemError } from '../lib/problem.js';
-import { LAB_CHALLENGE, sessionFromCookie } from '../v0/lab-sessions.js';
+import { LAB_CHALLENGE, principalFromCookie } from '../v0/lab-sessions.js';
 import { ProviderIdSchema, type ProviderId } from './domain/ids.js';
 import { currentContext } from './context.js';
 
@@ -17,10 +17,34 @@ export interface Actor {
   careTeam: ReadonlySet<string>;
 }
 
-export function requireActor(req: IncomingMessage): Actor {
-  const session = sessionFromCookie(req.headers.cookie);
-  if (!session) throw new ProblemError('unauthorized', 'sign in required', {}, { 'WWW-Authenticate': LAB_CHALLENGE });
+/** An integration partner (Ch 11): sees only what is routed to its organisation. */
+export interface PartnerActor {
+  partnerId: string;
+}
+
+const unauthorized = () => new ProblemError('unauthorized', 'sign in required', {}, { 'WWW-Authenticate': LAB_CHALLENGE });
+const name = (id: string) => {
   const ctx = currentContext();
-  if (ctx) ctx.actorId = session.clinicianId; // every log line from here on names the actor
-  return { providerId: ProviderIdSchema.parse(session.clinicianId), careTeam: new Set(session.careTeam) };
+  if (ctx) ctx.actorId = id; // every log line from here on names the actor
+};
+
+/** A CLINICIAN. A partner credential here is a route-level 403 (it reveals nothing about any one resource). */
+export function requireActor(req: IncomingMessage): Actor {
+  const p = principalFromCookie(req.headers.cookie);
+  if (!p) throw unauthorized();
+  name(p.kind === 'clinician' ? p.clinicianId : p.partnerId);
+  if (p.kind === 'partner') throw new ProblemError('forbidden', 'integration partners have no clinical access; they may read the orders routed to them');
+  return { providerId: ProviderIdSchema.parse(p.clinicianId), careTeam: new Set(p.careTeam) };
+}
+
+/** A clinician OR a partner (the orders surface serves both). */
+export function requireClinicianOrPartner(req: IncomingMessage): Actor | PartnerActor {
+  const p = principalFromCookie(req.headers.cookie);
+  if (!p) throw unauthorized();
+  if (p.kind === 'partner') {
+    name(p.partnerId);
+    return { partnerId: p.partnerId };
+  }
+  name(p.clinicianId);
+  return { providerId: ProviderIdSchema.parse(p.clinicianId), careTeam: new Set(p.careTeam) };
 }

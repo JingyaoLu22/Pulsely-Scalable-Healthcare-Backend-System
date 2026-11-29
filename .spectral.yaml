@@ -48,3 +48,10 @@ rules:
       function: pattern
       functionOptions:
         notMatch: '/(token|key|secret|password|session)/i'
+  pulsely-429-has-retry-after:
+    description: 'A 429 tells the client WHEN to come back (Ch 11 §6, "a wall with no sign on it").'
+    severity: error
+    given: $.paths.*.*.responses['429']
+    then:
+      field: headers.Retry-After
+      function: truthy

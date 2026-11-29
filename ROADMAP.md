@@ -77,6 +77,7 @@ distributed (V) → secured and operable (VI) → shipped (VII) → capstone (VI
 
 ### Ch 11: API Evolution: Versioning, Pagination, Validation, Rate Limiting
 - **Book:** keyset pagination (HMAC-signed opaque cursor) with an offset-vs-keyset benchmark; zod validation everywhere (allow-listed sort/filter, `limit` cap, RFC 9457); in-process token bucket (tiers, cost weights, 429 + Retry-After), demonstrate the 2× leak across 2 instances; expand/contract drill `note.body`→`note.content`; **ADR-011**.
+- **Decided:** URI versioning (`/v1`; the Ch 10 paths a deprecated alias with RFC 9745/8594 headers); Ch 10 envelope kept (renaming it would break the contract); benchmark in the lab Postgres (borrowed on credit, `db/lab/ch11_timeline.sql`); `/orders` (seeded, with a lab-partner principal) and `/search/patients` added because the exercises assume them; the rename is `note` → `noteContent` (Ch 10 flattened the note) with usage measured by client-version analytics and a committed snapshot guarding the contract step in CI.
 
 ### Ch 12: Beyond REST: GraphQL, gRPC, Webhooks
 - **Book:** GraphQL worklist N+1 → DataLoader (+ singleton-loader leak); depth/complexity limits + persisted queries; **gRPC** `order.proto` `GetOrder` with deadline + tag-renumber corruption demo; **signed claim-status webhook** (HMAC, timestamp window, event-id dedup, replay test, tamper test); **ADR-012a/b**.

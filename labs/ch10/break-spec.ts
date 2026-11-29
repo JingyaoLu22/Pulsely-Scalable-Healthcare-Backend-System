@@ -1,6 +1,6 @@
 /**
- * Ch 10 Ex 1 drill: write a copy of api/openapi.yaml broken in the five ways the
- * Pulsely Spectral rules forbid, so `spectral lint` can be SEEN to fail.
+ * Ch 10 Ex 1 drill (extended in Ch 11): write a copy of api/openapi.yaml broken in the
+ * six ways the Pulsely Spectral rules forbid, so `spectral lint` can be SEEN to fail.
  * (tests/labs/spectral-rules.test.ts asserts the same thing in CI.)
  *
  *   npx tsx labs/ch10/break-spec.ts /tmp/broken.yaml && npx spectral lint /tmp/broken.yaml -r .spectral.yaml
@@ -26,4 +26,6 @@ delete doc.paths['/encounters'].post.responses['201'].headers.Location;
 delete doc.paths['/patients'].get.responses['200'].headers['X-Request-Id'];
 // 5. a credential in the URL
 doc.paths['/patients'].get.parameters.push({ name: 'access_token', in: 'query', required: false, description: 'nope', schema: { type: 'string' } });
+// 6. (Ch 11) a 429 with no Retry-After
+doc.paths['/orders'].get.responses['429'] = { description: 'slow down, somehow', headers: reqId, content: { 'application/problem+json': { schema: { type: 'object' } } } };
 fs.writeFileSync(out, YAML.stringify(doc));

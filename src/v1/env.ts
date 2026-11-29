@@ -70,6 +70,12 @@ export const EnvSchema = z.object({
   PULSELY_IDEMPOTENCY_MAX_KEYS: int(1000).pipe(z.number().min(1)),
   PULSELY_IDEMPOTENCY_SWEEP_MS: int(5 * 60 * 1000).pipe(z.number().min(1000)),
   PULSELY_CLEARINGHOUSE_LATENCY_MS: int(50),
+  // Ch 11: signs keyset cursors. Shared by every instance behind one load balancer
+  // (a cursor minted by one must verify on another). Never committed; absent → a
+  // random per-process secret, with a warning at boot.
+  PULSELY_CURSOR_SECRET: z.string().min(32, 'must be at least 32 characters').optional(),
+  // Ch 11: 0 disables rate limiting (a lab switch, e.g. for Ch 4-style load tests). Default on.
+  PULSELY_RATE_LIMIT: z.enum(['0', '1']).default('1').transform((v) => v === '1'),
   UV_THREADPOOL_SIZE: int(4).pipe(z.number().min(1).max(1024)),
 });
 export type Config = z.output<typeof EnvSchema>;

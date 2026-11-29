@@ -26,6 +26,8 @@ export function sendEmpty(res: ServerResponse, status: 204 | 304, headers: Recor
   res.end();
 }
 
+const KEEP_ON_PROBLEM = /^(x-request-id|ratelimit-(limit|remaining|reset)|deprecation|sunset|link)$/;
+
 /**
  * THE chokepoint's writer: one shape, `instance` = the correlation id.
  * Problems are `no-store` unless the error says otherwise: an error is a fact
@@ -35,8 +37,10 @@ export function sendEmpty(res: ServerResponse, status: 204 | 304, headers: Recor
 export function writeProblem(res: ServerResponse, err: ProblemError, instance: string | undefined): void {
   const doc = problemDocument(err.type, err.message, instance, err.extensions);
   // Whatever a handler staged before it threw (an ETag, a Location) described a
-  // success that did not happen: only the correlation id survives into the problem.
-  for (const name of res.getHeaderNames()) if (name !== 'x-request-id') res.removeHeader(name);
+  // success that did not happen. What survives is what describes the REQUEST, not
+  // the outcome: the correlation id, the caller's rate-limit budget (Ch 11: on
+  // every response, errors included) and the deprecation notice of the path used.
+  for (const name of res.getHeaderNames()) if (!KEEP_ON_PROBLEM.test(name)) res.removeHeader(name);
   res.statusCode = doc.status;
   res.setHeader('Content-Type', PROBLEM_CONTENT_TYPE);
   res.setHeader('Cache-Control', 'no-store');

@@ -1,7 +1,8 @@
 /**
  * Ch 10 §5: "a spec-conformance test runs in your pipeline and FAILS THE BUILD
  * when a change breaks the published contract". api/openapi.yaml is the source
- * of truth (design-first); this test holds the server to it:
+ * of truth (design-first); this test holds the server to it (under /v1, the spec's
+ * server URL, since Ch 11):
  *
  *   1. ROUTES: the server's (method, template) set == the spec's operations.
  *   2. RESPONSES: every response the scenario provokes has a status the operation
@@ -26,8 +27,11 @@ import { createClinicalStore } from '../../src/v1/clinical-store.js';
 import { CreateClaimRequest } from '../../src/v1/contracts/claims.js';
 import { createEncounterRequest, replaceEncounterRequest } from '../../src/v1/contracts/encounters.js';
 import { BookSlotRequest } from '../../src/v1/contracts/scheduling.js';
+import { CursorCodec } from '../../src/v1/cursor.js';
+import { DeprecationTracker } from '../../src/v1/deprecations.js';
 import { IdempotencyStore } from '../../src/v1/idempotency.js';
 import { contractRouter } from '../../src/v1/resources.js';
+import { InProcessBuckets, RateLimiter, type BucketStore, type RatePolicy } from '../../src/v1/rate-limit.js';
 import { createStore } from '../../src/v0/store.js';
 import { ENCOUNTER, SESSIONS, startV1, type V1Harness } from '../helpers/v1-server.js';
 
@@ -112,6 +116,15 @@ async function conform(res: Response, method: string, template: string): Promise
 
 // ── the scenario ─────────────────────────────────────────────────────────────
 let h: V1Harness;
+let throttled: V1Harness; // every budget is empty: each operation's 429
+let limiterDown: V1Harness; // the limiter's store throws: fail-open reads, fail-closed claims (503)
+const nothing = { capacity: 0, refillPerSec: 1 };
+const EMPTY: RatePolicy = { anon: { read: nothing, write: nothing }, user: { read: nothing, write: nothing }, partner: { read: nothing, write: nothing } };
+const broken: BucketStore = {
+  take: () => {
+    throw new Error('limiter store unreachable (synthetic)');
+  },
+};
 beforeAll(async () => {
   h = await startV1({
     clinical: createClinicalStore(),
@@ -119,15 +132,21 @@ beforeAll(async () => {
     clearinghouse: createClearinghouse(80), // slow enough for a concurrent retry to land in flight
     maxBodyBytes: 16 * 1024,
   });
+  throttled = await startV1({ rateLimiter: new RateLimiter(new InProcessBuckets(), EMPTY) });
+  limiterDown = await startV1({ rateLimiter: new RateLimiter(broken) });
 });
-afterAll(() => h.close());
+afterAll(async () => {
+  await h.close();
+  await throttled.close();
+  await limiterDown.close();
+});
 
-type Init = { method?: string; cookie?: string | undefined; body?: unknown; headers?: Record<string, string>; rawBody?: string };
+type Init = { method?: string; cookie?: string | undefined; body?: unknown; headers?: Record<string, string>; rawBody?: string; on?: V1Harness };
 async function call(method: string, template: string, path: string, init: Init = {}): Promise<Response> {
   const headers: Record<string, string> = { ...(init.cookie ? { cookie: init.cookie } : {}), ...(init.headers ?? {}) };
   const hasBody = init.body !== undefined || init.rawBody !== undefined;
   if (hasBody && !('content-type' in headers)) headers['content-type'] = 'application/json';
-  const res = await fetch(`${h.base}${path}`, {
+  const res = await fetch(`${(init.on ?? h).base}/v1${path}`, {
     method,
     headers,
     ...(hasBody ? { body: init.rawBody ?? JSON.stringify(init.body) } : {}),
@@ -147,6 +166,8 @@ describe('api/openapi.yaml ⇄ the running server', () => {
       clinical: createClinicalStore(),
       idempotency: new IdempotencyStore(),
       clearinghouse: createClearinghouse(0),
+      cursors: CursorCodec.ephemeral(),
+      deprecations: new DeprecationTracker(),
       maxBodyBytes: 1024,
       reasonGate: 'safe',
     });
@@ -158,7 +179,7 @@ describe('api/openapi.yaml ⇄ the running server', () => {
   it('2. every response in a full scenario conforms (status, headers, media type, body schema)', async () => {
     // patients
     await call('GET', '/patients', '/patients?limit=1', { cookie: R });
-    const page2 = await (await fetch(`${h.base}/patients?limit=1`, { headers: { cookie: R } })).json();
+    const page2 = await (await fetch(`${h.base}/v1/patients?limit=1`, { headers: { cookie: R } })).json();
     await call('GET', '/patients', `/patients?limit=1&cursor=${page2.nextCursor}`, { cookie: R });
     await call('GET', '/patients', '/patients?cursor=not-a-cursor', { cookie: R }); // 400
     await call('GET', '/patients', '/patients'); // 401
@@ -178,6 +199,8 @@ describe('api/openapi.yaml ⇄ the running server', () => {
     await call('POST', '/encounters', '/encounters', { cookie: R, rawBody: 'hi', headers: { 'content-type': 'text/plain' } }); // 415
     await call('POST', '/encounters', '/encounters', { cookie: R, body: { ...ENCOUNTER, patientId: 'p-1002' } }); // 422
     await call('GET', '/encounters', '/encounters?patientId=p-1001', { cookie: R });
+    await call('GET', '/encounters', '/encounters?sort=new&limit=1', { cookie: R, headers: { 'pulsely-client': 'portal-ios/4.2.0' } });
+    await call('GET', '/encounters', '/encounters?sort=ssn', { cookie: R }); // 400: not in the sort allow-list
     await call('GET', '/encounters', '/encounters?patientId=nobody', { cookie: R }); // 400
     await call('GET', '/encounters', '/encounters'); // 401
     await call('GET', '/encounters', '/encounters', { cookie: R, headers: html }); // 406
@@ -188,14 +211,14 @@ describe('api/openapi.yaml ⇄ the running server', () => {
     await call('GET', '/encounters/{encounterId}', one); // 401
     await call('GET', '/encounters/{encounterId}', one, { cookie: SESSIONS.okafor }); // 404
     await call('GET', '/encounters/{encounterId}', one, { cookie: R, headers: html }); // 406
-    const edit = { reason: ENCOUNTER.reason, durationMinutes: 30, scheduledFor: ENCOUNTER.scheduledFor, note: 'BP 148/92.' };
+    const edit = { reason: ENCOUNTER.reason, durationMinutes: 30, scheduledFor: ENCOUNTER.scheduledFor, noteContent: 'BP 148/92.' };
     await call('PUT', '/encounters/{encounterId}', one, { cookie: R, body: edit, headers: { 'if-match': '"v1"' } }); // 200
     await call('PUT', '/encounters/{encounterId}', one, { cookie: R, rawBody: '{', headers: { 'if-match': '"v2"' } }); // 400
     await call('PUT', '/encounters/{encounterId}', one, { body: edit, headers: { 'if-match': '"v2"' } }); // 401
     await call('PUT', '/encounters/{encounterId}', one, { cookie: SESSIONS.okafor, body: edit, headers: { 'if-match': '"v2"' } }); // 404
     await call('PUT', '/encounters/{encounterId}', one, { cookie: R, body: edit, headers: { 'if-match': '"v2"', ...html } }); // 406
-    await call('PUT', '/encounters/{encounterId}', one, { cookie: R, body: { ...edit, note: 'other' }, headers: { 'if-match': '"v1"' } }); // 412
-    await call('PUT', '/encounters/{encounterId}', one, { cookie: R, body: { ...edit, note: big }, headers: { 'if-match': '"v2"' } }); // 413
+    await call('PUT', '/encounters/{encounterId}', one, { cookie: R, body: { ...edit, noteContent: 'other' }, headers: { 'if-match': '"v1"' } }); // 412
+    await call('PUT', '/encounters/{encounterId}', one, { cookie: R, body: { ...edit, noteContent: big }, headers: { 'if-match': '"v2"' } }); // 413
     await call('PUT', '/encounters/{encounterId}', one, { cookie: R, rawBody: 'x', headers: { 'if-match': '"v2"', 'content-type': 'text/plain' } }); // 415
     await call('PUT', '/encounters/{encounterId}', one, { cookie: R, body: { ...edit, status: 'signed' }, headers: { 'if-match': '"v2"' } }); // 422
     await call('PUT', '/encounters/{encounterId}', one, { cookie: R, body: edit }); // 428
@@ -254,6 +277,58 @@ describe('api/openapi.yaml ⇄ the running server', () => {
     await call('GET', '/claims/{claimId}', `/claims/${clm}`); // 401
     await call('GET', '/claims/{claimId}', `/claims/${clm}`, { cookie: SESSIONS.okafor }); // 404
     await call('GET', '/claims/{claimId}', `/claims/${clm}`, { cookie: R, headers: html }); // 406
+
+    // orders (Ch 11)
+    const orders = await call('GET', '/orders', '/orders?limit=5&kind=lab', { cookie: R });
+    const firstOrder = (await orders.json()).items[0].id as string;
+    await call('GET', '/orders', '/orders?status=completed&sort=oldest', { cookie: SESSIONS.acme }); // a partner: its routed orders
+    await call('GET', '/orders', '/orders?status=lost', { cookie: R }); // 400
+    await call('GET', '/orders', '/orders'); // 401
+    await call('GET', '/orders', '/orders', { cookie: R, headers: html }); // 406
+    await call('GET', '/orders/{orderId}', `/orders/${firstOrder}`, { cookie: R });
+    await call('GET', '/orders/{orderId}', `/orders/${firstOrder}`); // 401
+    await call('GET', '/orders/{orderId}', `/orders/${firstOrder}`, { cookie: SESSIONS.okafor }); // 404 (not on the care team)
+    await call('GET', '/orders/{orderId}', `/orders/${firstOrder}`, { cookie: R, headers: html }); // 406
+
+    // search (Ch 11)
+    await call('GET', '/search/patients', '/search/patients?q=jose', { cookie: R });
+    await call('GET', '/search/patients', '/search/patients?q=j', { cookie: R }); // 400 (too short)
+    await call('GET', '/search/patients', '/search/patients?q=jose'); // 401
+    await call('GET', '/search/patients', '/search/patients?q=jose', { cookie: SESSIONS.acme }); // 403 (partners: no clinical access)
+    await call('GET', '/search/patients', '/search/patients?q=jose', { cookie: R, headers: html }); // 406
+  });
+
+  it('2b. 429 on EVERY operation when the budget is empty; 503 (fail closed) on claim submission when the limiter is down', async () => {
+    const ID = '3f1c2a8e-9b7d-4c1e-8f2a-1b2c3d4e5f60';
+    const t = throttled;
+    for (const [method, template, path] of [
+      ['GET', '/patients', '/patients'],
+      ['GET', '/patients/{patientId}', '/patients/p-1001'],
+      ['GET', '/encounters', '/encounters'],
+      ['POST', '/encounters', '/encounters'],
+      ['GET', '/encounters/{encounterId}', `/encounters/${ID}`],
+      ['PUT', '/encounters/{encounterId}', `/encounters/${ID}`],
+      ['GET', '/appointment-slots', '/appointment-slots'],
+      ['GET', '/appointment-slots/{slotId}', '/appointment-slots/slot-0001'],
+      ['GET', '/appointment-slots/{slotId}/booking', '/appointment-slots/slot-0001/booking'],
+      ['PUT', '/appointment-slots/{slotId}/booking', '/appointment-slots/slot-0001/booking'],
+      ['DELETE', '/appointment-slots/{slotId}/booking', '/appointment-slots/slot-0001/booking'],
+      ['GET', '/claims', `/claims?encounterId=${ID}`],
+      ['POST', '/claims', '/claims'],
+      ['GET', '/claims/{claimId}', `/claims/${ID}`],
+      ['GET', '/orders', '/orders'],
+      ['GET', '/orders/{orderId}', `/orders/${ID}`],
+      ['GET', '/search/patients', '/search/patients?q=jose'],
+    ] as const) {
+      const res = await call(method, template, path, { cookie: R, on: t });
+      expect(res.status, `${method} ${path}`).toBe(429);
+    }
+    // the limiter itself is down: reads fail OPEN (served), the money write fails CLOSED
+    const read = await fetch(`${limiterDown.base}/v1/appointment-slots`);
+    expect(read.status).toBe(200);
+    expect(read.headers.get('ratelimit-limit')).toBeNull(); // no budget to report
+    const write = await call('POST', '/claims', '/claims', { cookie: R, on: limiterDown, body: {}, headers: { 'idempotency-key': 'limiter-down-0001' } });
+    expect(write.status).toBe(503);
   });
 
   it('3. every documented (operation, status) was observed', () => {

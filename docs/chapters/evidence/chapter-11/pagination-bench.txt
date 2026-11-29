@@ -1,0 +1,30 @@
+offset vs keyset · p-long: 300000 timeline entries (20000 same-instant ties) of 1,000,000 · page size 20 · 15 runs after 1 warm-up
+PostgreSQL 16.16 (Debian 16.16-1.pgdg13+1) (lab container, 127.0.0.1:5433) · node v26.5.0 · 2026-11-29T15:18:02.149Z · warm cache
+
+  page   offset rows | OFFSET client ms (median / p95)  server exec  buffers | KEYSET client ms (median / p95)  server exec  buffers | same rows?
+     1             0 |          0.40 /   0.57           0.023        4 |          0.36 /   0.42           0.010        4 | yes
+    10           180 |          0.36 /   0.44           0.028       14 |          0.35 /   0.39           0.015        5 | yes
+   100          1980 |          0.47 /   0.49           0.187      119 |          0.34 /   0.43           0.013        4 | yes
+   500          9980 |          1.14 /   1.17           0.760      581 |          0.34 /   0.36           0.008        4 | yes
+  1000         19980 |          1.74 /   1.99           1.514     1161 |          0.32 /   0.37           0.008        5 | yes
+  2500         49980 |          3.96 /   4.86           4.688     2901 |          0.34 /   0.38           0.012        4 | yes
+  4200         83980 |          6.57 /   8.13           7.109     4871 |          0.51 /   0.55           0.011        5 | yes
+  5000         99980 |          7.89 /   9.49           9.409     5797 |          0.43 /   0.52           0.008        4 | yes
+  7500        149980 |         12.39 /  14.66          13.342     8696 |          0.48 /   0.55           0.011        4 | yes
+ 10000        199980 |         16.68 /  18.23          18.329    11594 |          0.35 /   0.54           0.009        4 | yes
+ 12500        249980 |         21.14 /  22.62          23.557    14492 |          0.36 /   0.42           0.010        5 | yes
+ 15000        299980 |         27.49 /  31.16          29.622    17391 |          0.34 /   0.45           0.007        7 | yes
+
+depth cost, page 1 → page 15000: OFFSET server exec 0.023 → 29.622 ms (×1288), buffers 4 → 17391
+                                KEYSET server exec 0.010 → 0.007 ms, buffers 4 → 7
+
+correctness under mutation (lab.chart_demo, 10 entries, pages of 5, newest first):
+  INSERT a newer entry between page 1 and page 2
+    OFFSET: [10,9,8,7,6] [6,5,4,3,2] [1]  duplicates=[6] skipped=[]
+    KEYSET: [10,9,8,7,6] [5,4,3,2,1]  duplicates=[] skipped=[]
+  DELETE (retract) entry 9 between page 1 and page 2
+    OFFSET: [10,9,8,7,6] [4,3,2,1]  duplicates=[] skipped=[5]
+    KEYSET: [10,9,8,7,6] [5,4,3,2,1]  duplicates=[] skipped=[]
+  TIES: entries 4, 5, 6 share one created_at and straddle the page boundary
+    keyset on created_at ALONE: [10,9,8,7,6] then [3,2,1]  skipped=[5,4]
+    keyset on (created_at, id): [10,9,8,7,6] then [5,4,3,2,1]  skipped=[]

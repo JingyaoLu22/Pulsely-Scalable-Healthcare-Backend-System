@@ -1,11 +1,11 @@
 openapi: 3.1.0
-# Pulsely's HTTP contract (Ch 10). DESIGN-FIRST: this file is the source of truth for the
+# Pulsely's HTTP contract (Ch 10; versioned and evolved in Ch 11). DESIGN-FIRST: this file is the source of truth for the
 # URI shapes, methods, request/response schemas, status codes, meaningful headers and error
 # types. The server is checked against it (tests/v1/contract.test.ts) and it is linted with
 # Spectral (`npm run lint:api`, ruleset .spectral.yaml). All data is synthetic.
 info:
   title: Pulsely API
-  version: 1.0.0
+  version: 1.1.0
   summary: Connected-care platform (synthetic, learning project)
   description: |
     Resource-oriented HTTP API (Richardson L2). Status codes follow the policy table in
@@ -19,6 +19,27 @@ info:
     `GET` is (same headers, no body); a known path with an unsupported method is `405` with an
     `Allow` header; an unexpected server failure is a generic `500` problem document whose only
     useful content is `instance` (details are in the server logs under that id).
+
+    **Versioning (Ch 11, ADR-011).** This is major version 1, served under `/v1`. Within a
+    major version the contract is append-only: fields, endpoints, optional parameters and
+    sort options may be ADDED; nothing published is removed, renamed, retyped or given a new
+    meaning without a deprecation window. Clients must be tolerant readers: ignore unknown
+    response fields. The Ch 10 unversioned paths (`/encounters`, ...) are a deprecated alias of
+    `/v1` and answer with `Deprecation`, `Sunset` and `Link: rel="successor-version"` headers.
+    A deprecated field is marked `deprecated: true` and is removed only when its usage metric
+    is zero. Identify your client with `Pulsely-Client: <name>/<major.minor.patch>` so that
+    usage can be measured.
+
+    **Pagination.** Collections are keyset-paginated: `limit` (1-100, default 20) and an
+    opaque, signed `cursor` (pass back `nextCursor` unchanged, with the same filters and
+    sort). `page` and `offset` are refused. There is no total count.
+
+    **Rate limits.** Token buckets per principal (anonymous callers per IP; clinicians;
+    integration partners get more), with separate read and write budgets. Point reads cost 1,
+    lists 2, patient search 5. Every response reports `RateLimit-Limit`, `RateLimit-Remaining`
+    and `RateLimit-Reset` (seconds until full); a `429` carries `Retry-After`. Back off with
+    jitter. (If the limiter itself is unavailable, reads are served without these headers;
+    claim submission is refused with a 503.)
   contact:
     name: Pulsely (learning project)
     url: https://pulsely.example
@@ -27,8 +48,8 @@ info:
     name: CC BY-NC-SA 4.0 (book material); code for learning
     url: https://creativecommons.org/licenses/by-nc-sa/4.0/
 servers:
-  - url: http://localhost:3100
-    description: Pulsely v1 (node:http), local
+  - url: http://localhost:3100/v1
+    description: Pulsely API v1 (node:http), local
 security:
   - labSession: []
 tags:
@@ -38,8 +59,12 @@ tags:
     description: Claims submitted to the (stub) clearinghouse
   - name: encounters
     description: Visits and their clinical note (PHI)
+  - name: orders
+    description: Lab orders, prescriptions and referrals (PHI; clinicians and integration partners)
   - name: patients
     description: Synthetic patients (PHI; visible to their care team only)
+  - name: search
+    description: Patient lookup (the expensive read)
 
 paths:
   /patients:
@@ -56,12 +81,16 @@ paths:
           description: One page of patients
           headers:
             X-Request-Id: { $ref: '#/components/headers/XRequestId' }
+            RateLimit-Limit: { $ref: '#/components/headers/RateLimitLimit' }
+            RateLimit-Remaining: { $ref: '#/components/headers/RateLimitRemaining' }
+            RateLimit-Reset: { $ref: '#/components/headers/RateLimitReset' }
           content:
             application/json:
               schema: { $ref: '#/components/schemas/PatientPage' }
         '400': { $ref: '#/components/responses/BadRequest' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '406': { $ref: '#/components/responses/NotAcceptable' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
   /patients/{patientId}:
     parameters:
       - $ref: '#/components/parameters/PatientId'
@@ -75,43 +104,59 @@ paths:
           description: The patient
           headers:
             X-Request-Id: { $ref: '#/components/headers/XRequestId' }
+            RateLimit-Limit: { $ref: '#/components/headers/RateLimitLimit' }
+            RateLimit-Remaining: { $ref: '#/components/headers/RateLimitRemaining' }
+            RateLimit-Reset: { $ref: '#/components/headers/RateLimitReset' }
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Patient' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '404': { $ref: '#/components/responses/NotFound' }
         '406': { $ref: '#/components/responses/NotAcceptable' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
 
   /encounters:
     get:
       tags: [encounters]
       operationId: listEncounters
       summary: List encounters visible to the caller
-      description: Encounters of patients on the caller's care team, oldest first, keyset-paginated.
+      description: Encounters of patients on the caller's care team, keyset-paginated. Oldest first by default (`sort=oldest`); `sort=new` and `sort=scheduled` were added in 1.1.
       parameters:
         - name: patientId
           in: query
           required: false
           description: Only this patient's encounters
           schema: { $ref: '#/components/schemas/PatientId' }
+        - name: sort
+          in: query
+          required: false
+          description: 'oldest (createdAt, id ascending; the default), new (descending), scheduled (scheduledFor, id ascending)'
+          schema: { type: string, enum: [oldest, new, scheduled], default: oldest }
         - $ref: '#/components/parameters/Limit'
         - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/PulselyClient'
       responses:
         '200':
           description: One page of encounters
           headers:
             X-Request-Id: { $ref: '#/components/headers/XRequestId' }
+            RateLimit-Limit: { $ref: '#/components/headers/RateLimitLimit' }
+            RateLimit-Remaining: { $ref: '#/components/headers/RateLimitRemaining' }
+            RateLimit-Reset: { $ref: '#/components/headers/RateLimitReset' }
           content:
             application/json:
               schema: { $ref: '#/components/schemas/EncounterPage' }
         '400': { $ref: '#/components/responses/BadRequest' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '406': { $ref: '#/components/responses/NotAcceptable' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
     post:
       tags: [encounters]
       operationId: createEncounter
       summary: Schedule an encounter
       description: Creates an encounter in status `scheduled` for a patient on the caller's care team. A patient you may not see is reported exactly like an unknown one (422).
+      parameters:
+        - $ref: '#/components/parameters/PulselyClient'
       requestBody:
         required: true
         content:
@@ -129,6 +174,9 @@ paths:
             Location: { $ref: '#/components/headers/Location' }
             ETag: { $ref: '#/components/headers/ETag' }
             X-Request-Id: { $ref: '#/components/headers/XRequestId' }
+            RateLimit-Limit: { $ref: '#/components/headers/RateLimitLimit' }
+            RateLimit-Remaining: { $ref: '#/components/headers/RateLimitRemaining' }
+            RateLimit-Reset: { $ref: '#/components/headers/RateLimitReset' }
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Encounter' }
@@ -138,6 +186,7 @@ paths:
         '413': { $ref: '#/components/responses/PayloadTooLarge' }
         '415': { $ref: '#/components/responses/UnsupportedMediaType' }
         '422': { $ref: '#/components/responses/Validation' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
   /encounters/{encounterId}:
     parameters:
       - $ref: '#/components/parameters/EncounterId'
@@ -148,12 +197,16 @@ paths:
       description: 'Returns the encounter with a strong ETag. With If-None-Match equal to the current ETag, answers 304 with no body. PHI, so `Cache-Control: no-store` (the ETag serves app-level revalidation and If-Match).'
       parameters:
         - $ref: '#/components/parameters/IfNoneMatch'
+        - $ref: '#/components/parameters/PulselyClient'
       responses:
         '200':
           description: The encounter
           headers:
             ETag: { $ref: '#/components/headers/ETag' }
             X-Request-Id: { $ref: '#/components/headers/XRequestId' }
+            RateLimit-Limit: { $ref: '#/components/headers/RateLimitLimit' }
+            RateLimit-Remaining: { $ref: '#/components/headers/RateLimitRemaining' }
+            RateLimit-Reset: { $ref: '#/components/headers/RateLimitReset' }
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Encounter' }
@@ -162,16 +215,21 @@ paths:
           headers:
             ETag: { $ref: '#/components/headers/ETag' }
             X-Request-Id: { $ref: '#/components/headers/XRequestId' }
+            RateLimit-Limit: { $ref: '#/components/headers/RateLimitLimit' }
+            RateLimit-Remaining: { $ref: '#/components/headers/RateLimitRemaining' }
+            RateLimit-Reset: { $ref: '#/components/headers/RateLimitReset' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '404': { $ref: '#/components/responses/NotFound' }
         '406': { $ref: '#/components/responses/NotAcceptable' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
     put:
       tags: [encounters]
       operationId: replaceEncounter
       summary: Replace an encounter's editable fields (optimistic concurrency)
-      description: Full replacement of the editable representation. Requires `If-Match` with the ETag the caller read.
+      description: Full replacement of the editable representation. Requires `If-Match` with the ETag the caller read. Send the note as `noteContent` (the deprecated `note` is still accepted; if both are sent they must be equal).
       parameters:
         - $ref: '#/components/parameters/IfMatch'
+        - $ref: '#/components/parameters/PulselyClient'
       requestBody:
         required: true
         content:
@@ -181,13 +239,16 @@ paths:
               reason: 'Follow-up: BP check, home readings high'
               durationMinutes: 30
               scheduledFor: '2026-12-01T09:00:00-05:00'
-              note: 'BP 148/92 today. Increase lisinopril; recheck in 2 weeks.'
+              noteContent: 'BP 148/92 today. Increase lisinopril; recheck in 2 weeks.'
       responses:
         '200':
           description: Replaced; the new version's ETag is returned
           headers:
             ETag: { $ref: '#/components/headers/ETag' }
             X-Request-Id: { $ref: '#/components/headers/XRequestId' }
+            RateLimit-Limit: { $ref: '#/components/headers/RateLimitLimit' }
+            RateLimit-Remaining: { $ref: '#/components/headers/RateLimitRemaining' }
+            RateLimit-Reset: { $ref: '#/components/headers/RateLimitReset' }
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Encounter' }
@@ -200,6 +261,7 @@ paths:
         '415': { $ref: '#/components/responses/UnsupportedMediaType' }
         '422': { $ref: '#/components/responses/Validation' }
         '428': { $ref: '#/components/responses/PreconditionRequired' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
 
   /appointment-slots:
     get:
@@ -227,11 +289,15 @@ paths:
           headers:
             Cache-Control: { $ref: '#/components/headers/CacheControl' }
             X-Request-Id: { $ref: '#/components/headers/XRequestId' }
+            RateLimit-Limit: { $ref: '#/components/headers/RateLimitLimit' }
+            RateLimit-Remaining: { $ref: '#/components/headers/RateLimitRemaining' }
+            RateLimit-Reset: { $ref: '#/components/headers/RateLimitReset' }
           content:
             application/json:
               schema: { $ref: '#/components/schemas/SlotPage' }
         '400': { $ref: '#/components/responses/BadRequest' }
         '406': { $ref: '#/components/responses/NotAcceptable' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
   /appointment-slots/{slotId}:
     parameters:
       - $ref: '#/components/parameters/SlotId'
@@ -247,11 +313,15 @@ paths:
           headers:
             Cache-Control: { $ref: '#/components/headers/CacheControl' }
             X-Request-Id: { $ref: '#/components/headers/XRequestId' }
+            RateLimit-Limit: { $ref: '#/components/headers/RateLimitLimit' }
+            RateLimit-Remaining: { $ref: '#/components/headers/RateLimitRemaining' }
+            RateLimit-Reset: { $ref: '#/components/headers/RateLimitReset' }
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Slot' }
         '404': { $ref: '#/components/responses/NotFound' }
         '406': { $ref: '#/components/responses/NotAcceptable' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
   /appointment-slots/{slotId}/booking:
     parameters:
       - $ref: '#/components/parameters/SlotId'
@@ -265,12 +335,16 @@ paths:
           description: The booking
           headers:
             X-Request-Id: { $ref: '#/components/headers/XRequestId' }
+            RateLimit-Limit: { $ref: '#/components/headers/RateLimitLimit' }
+            RateLimit-Remaining: { $ref: '#/components/headers/RateLimitRemaining' }
+            RateLimit-Reset: { $ref: '#/components/headers/RateLimitReset' }
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Booking' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '404': { $ref: '#/components/responses/NotFound' }
         '406': { $ref: '#/components/responses/NotAcceptable' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
     put:
       tags: [appointment-slots]
       operationId: bookSlot
@@ -289,6 +363,9 @@ paths:
           description: Already booked for this patient (no change)
           headers:
             X-Request-Id: { $ref: '#/components/headers/XRequestId' }
+            RateLimit-Limit: { $ref: '#/components/headers/RateLimitLimit' }
+            RateLimit-Remaining: { $ref: '#/components/headers/RateLimitRemaining' }
+            RateLimit-Reset: { $ref: '#/components/headers/RateLimitReset' }
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Booking' }
@@ -297,6 +374,9 @@ paths:
           headers:
             Location: { $ref: '#/components/headers/Location' }
             X-Request-Id: { $ref: '#/components/headers/XRequestId' }
+            RateLimit-Limit: { $ref: '#/components/headers/RateLimitLimit' }
+            RateLimit-Remaining: { $ref: '#/components/headers/RateLimitRemaining' }
+            RateLimit-Reset: { $ref: '#/components/headers/RateLimitReset' }
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Booking' }
@@ -308,6 +388,7 @@ paths:
         '413': { $ref: '#/components/responses/PayloadTooLarge' }
         '415': { $ref: '#/components/responses/UnsupportedMediaType' }
         '422': { $ref: '#/components/responses/Validation' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
     delete:
       tags: [appointment-slots]
       operationId: cancelBooking
@@ -318,21 +399,30 @@ paths:
           description: Cancelled
           headers:
             X-Request-Id: { $ref: '#/components/headers/XRequestId' }
+            RateLimit-Limit: { $ref: '#/components/headers/RateLimitLimit' }
+            RateLimit-Remaining: { $ref: '#/components/headers/RateLimitRemaining' }
+            RateLimit-Reset: { $ref: '#/components/headers/RateLimitReset' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
 
   /claims:
     get:
       tags: [claims]
       operationId: listClaims
       summary: List claims for an encounter
-      description: Claims for one encounter the caller may see, oldest first, keyset-paginated.
+      description: Claims for one encounter the caller may see, keyset-paginated, oldest first by default.
       parameters:
         - name: encounterId
           in: query
           required: true
           description: The encounter whose claims to list
           schema: { $ref: '#/components/schemas/EncounterId' }
+        - name: sort
+          in: query
+          required: false
+          description: oldest (the default) or new
+          schema: { type: string, enum: [oldest, new], default: oldest }
         - $ref: '#/components/parameters/Limit'
         - $ref: '#/components/parameters/Cursor'
       responses:
@@ -340,6 +430,9 @@ paths:
           description: One page of claims
           headers:
             X-Request-Id: { $ref: '#/components/headers/XRequestId' }
+            RateLimit-Limit: { $ref: '#/components/headers/RateLimitLimit' }
+            RateLimit-Remaining: { $ref: '#/components/headers/RateLimitRemaining' }
+            RateLimit-Reset: { $ref: '#/components/headers/RateLimitReset' }
           content:
             application/json:
               schema: { $ref: '#/components/schemas/ClaimPage' }
@@ -347,6 +440,7 @@ paths:
         '401': { $ref: '#/components/responses/Unauthorized' }
         '404': { $ref: '#/components/responses/NotFound' }
         '406': { $ref: '#/components/responses/NotAcceptable' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
     post:
       tags: [claims]
       operationId: submitClaim
@@ -374,6 +468,9 @@ paths:
             Location: { $ref: '#/components/headers/Location' }
             Idempotent-Replayed: { $ref: '#/components/headers/IdempotentReplayed' }
             X-Request-Id: { $ref: '#/components/headers/XRequestId' }
+            RateLimit-Limit: { $ref: '#/components/headers/RateLimitLimit' }
+            RateLimit-Remaining: { $ref: '#/components/headers/RateLimitRemaining' }
+            RateLimit-Reset: { $ref: '#/components/headers/RateLimitReset' }
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Claim' }
@@ -386,6 +483,7 @@ paths:
         '415': { $ref: '#/components/responses/UnsupportedMediaType' }
         '422': { $ref: '#/components/responses/Validation' }
         '429': { $ref: '#/components/responses/TooManyRequests' }
+        '503': { $ref: '#/components/responses/RateLimiterUnavailable' }
   /claims/{claimId}:
     parameters:
       - $ref: '#/components/parameters/ClaimId'
@@ -399,12 +497,120 @@ paths:
           description: The claim
           headers:
             X-Request-Id: { $ref: '#/components/headers/XRequestId' }
+            RateLimit-Limit: { $ref: '#/components/headers/RateLimitLimit' }
+            RateLimit-Remaining: { $ref: '#/components/headers/RateLimitRemaining' }
+            RateLimit-Reset: { $ref: '#/components/headers/RateLimitReset' }
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Claim' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '404': { $ref: '#/components/responses/NotFound' }
         '406': { $ref: '#/components/responses/NotAcceptable' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+
+  /orders:
+    get:
+      tags: [orders]
+      operationId: listOrders
+      summary: List orders visible to the caller
+      description: |
+        Clinicians see the orders of patients on their care team; an integration partner (a reference
+        lab) sees the orders routed to it. Newest first by default. Keyset-paginated: an order SET placed
+        in the same millisecond pages correctly because ties are broken by id.
+      parameters:
+        - name: patientId
+          in: query
+          required: false
+          description: Only this patient's orders
+          schema: { $ref: '#/components/schemas/PatientId' }
+        - name: status
+          in: query
+          required: false
+          description: Only orders in this status
+          schema: { type: string, enum: [ordered, in-progress, completed, cancelled] }
+        - name: kind
+          in: query
+          required: false
+          description: Only orders of this kind
+          schema: { type: string, enum: [lab, prescription, referral] }
+        - name: sort
+          in: query
+          required: false
+          description: new (createdAt, id descending; the default) or oldest
+          schema: { type: string, enum: [new, oldest], default: new }
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: One page of orders
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/XRequestId' }
+            RateLimit-Limit: { $ref: '#/components/headers/RateLimitLimit' }
+            RateLimit-Remaining: { $ref: '#/components/headers/RateLimitRemaining' }
+            RateLimit-Reset: { $ref: '#/components/headers/RateLimitReset' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/OrderPage' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '406': { $ref: '#/components/responses/NotAcceptable' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+  /orders/{orderId}:
+    parameters:
+      - $ref: '#/components/parameters/OrderId'
+    get:
+      tags: [orders]
+      operationId: getOrder
+      summary: Read one order
+      description: One order the caller may see (care team, or routed to the calling partner); otherwise 404.
+      responses:
+        '200':
+          description: The order
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/XRequestId' }
+            RateLimit-Limit: { $ref: '#/components/headers/RateLimitLimit' }
+            RateLimit-Remaining: { $ref: '#/components/headers/RateLimitRemaining' }
+            RateLimit-Reset: { $ref: '#/components/headers/RateLimitReset' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Order' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '406': { $ref: '#/components/responses/NotAcceptable' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+
+  /search/patients:
+    get:
+      tags: [search]
+      operationId: searchPatients
+      summary: Find patients on the caller's care team by name or MRN
+      description: |
+        Case- and accent-insensitive name substring ("jose" finds "José"), or an exact MRN. Ordered by
+        name, then id. The most expensive read: it costs 5 rate-limit tokens. Integration partners: 403.
+      parameters:
+        - name: q
+          in: query
+          required: true
+          description: 2-64 characters of a name, or an MRN
+          schema: { type: string, minLength: 2, maxLength: 64 }
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: One page of matching patients
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/XRequestId' }
+            RateLimit-Limit: { $ref: '#/components/headers/RateLimitLimit' }
+            RateLimit-Remaining: { $ref: '#/components/headers/RateLimitRemaining' }
+            RateLimit-Reset: { $ref: '#/components/headers/RateLimitReset' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PatientPage' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '406': { $ref: '#/components/responses/NotAcceptable' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
 
 components:
   securitySchemes:
@@ -439,6 +645,18 @@ components:
       required: true
       description: Claim id
       schema: { type: string, format: uuid }
+    OrderId:
+      name: orderId
+      in: path
+      required: true
+      description: Order id
+      schema: { type: string, format: uuid }
+    PulselyClient:
+      name: Pulsely-Client
+      in: header
+      required: false
+      description: 'Who is calling, as name/major.minor.patch (e.g. portal-ios/4.3.0). Used to measure the readers of deprecated fields; unidentified clients are counted as readers of every deprecated field.'
+      schema: { type: string, pattern: '^[a-z][a-z0-9-]{0,31}/[0-9]{1,4}\.[0-9]{1,4}\.[0-9]{1,4}$' }
     Limit:
       name: limit
       in: query
@@ -449,8 +667,8 @@ components:
       name: cursor
       in: query
       required: false
-      description: Opaque cursor from a previous page's `nextCursor`
-      schema: { type: string, maxLength: 200 }
+      description: Opaque, signed cursor from a previous page's `nextCursor`, valid only for the same caller, filters and sort
+      schema: { type: string, maxLength: 1024 }
     IdempotencyKey:
       name: Idempotency-Key
       in: header
@@ -490,6 +708,18 @@ components:
       description: Caching policy
       required: true
       schema: { type: string }
+    RateLimitLimit:
+      description: The caller's bucket capacity for this budget (read or write), in tokens
+      required: true
+      schema: { type: string, pattern: '^[0-9]+$' }
+    RateLimitRemaining:
+      description: Whole tokens left after this request
+      required: true
+      schema: { type: string, pattern: '^[0-9]+$' }
+    RateLimitReset:
+      description: Seconds until the bucket is full again
+      required: true
+      schema: { type: string, pattern: '^[0-9]+$' }
     RetryAfter:
       description: Seconds to wait before retrying
       required: true
@@ -535,23 +765,31 @@ components:
     ReplaceEncounter:
       type: object
       additionalProperties: false
-      required: [reason, durationMinutes, scheduledFor, note]
+      required: [reason, durationMinutes, scheduledFor]
+      anyOf:
+        - required: [noteContent]
+        - required: [note]
       properties:
         reason: { type: string, minLength: 1, maxLength: 500 }
         durationMinutes: { type: integer, minimum: 5, maximum: 480 }
         scheduledFor: { type: string, format: date-time }
-        note: { type: string, maxLength: 20000 }
+        noteContent: { type: string, maxLength: 20000, description: The clinical note }
+        note: { type: string, maxLength: 20000, deprecated: true, description: 'Deprecated: send noteContent. Still accepted; must equal noteContent if both are sent.' }
     Encounter:
       type: object
       additionalProperties: false
-      required: [id, patientId, reason, durationMinutes, scheduledFor, note, status, createdAt, updatedAt]
+      required: [id, patientId, reason, durationMinutes, scheduledFor, note, noteContent, status, createdAt, updatedAt]
       properties:
         id: { $ref: '#/components/schemas/EncounterId' }
         patientId: { $ref: '#/components/schemas/PatientId' }
         reason: { type: string }
         durationMinutes: { type: integer }
         scheduledFor: { type: string, format: date-time }
-        note: { type: string }
+        noteContent: { type: string, description: The clinical note (added in 1.1) }
+        note:
+          type: string
+          deprecated: true
+          description: 'Deprecated since 2026-11-29: same value as noteContent. Removed only when its usage metric is zero (api/field-usage.json).'
         status: { type: string, enum: [scheduled, arrived, in-progress, signed, billed] }
         createdAt: { type: string, format: date-time }
         updatedAt: { type: string, format: date-time }
@@ -634,6 +872,29 @@ components:
         items: { type: array, items: { $ref: '#/components/schemas/Claim' } }
         nextCursor: { $ref: '#/components/schemas/NextCursor' }
 
+    Order:
+      type: object
+      additionalProperties: false
+      required: [id, patientId, kind, codeSystem, code, display, status, orderedBy, performer, createdAt]
+      properties:
+        id: { type: string, format: uuid }
+        patientId: { $ref: '#/components/schemas/PatientId' }
+        kind: { type: string, enum: [lab, prescription, referral] }
+        codeSystem: { type: string, enum: [LOINC, RxNorm, pulsely-specialty] }
+        code: { type: string }
+        display: { type: string }
+        status: { type: string, enum: [ordered, in-progress, completed, cancelled] }
+        orderedBy: { $ref: '#/components/schemas/ProviderId' }
+        performer: { type: string, description: 'The organisation that fulfils it (a lab, a pharmacy, a specialist practice)' }
+        createdAt: { type: string, format: date-time }
+    OrderPage:
+      type: object
+      additionalProperties: false
+      required: [items, nextCursor]
+      properties:
+        items: { type: array, items: { $ref: '#/components/schemas/Order' } }
+        nextCursor: { $ref: '#/components/schemas/NextCursor' }
+
     Problem:
       description: RFC 9457 problem details. `type` is a stable URI from the Pulsely registry.
       type: object
@@ -666,6 +927,9 @@ components:
       description: Malformed syntax (unparseable JSON, bad query parameter, missing Idempotency-Key)
       headers:
         X-Request-Id: { $ref: '#/components/headers/XRequestId' }
+        RateLimit-Limit: { $ref: '#/components/headers/RateLimitLimit' }
+        RateLimit-Remaining: { $ref: '#/components/headers/RateLimitRemaining' }
+        RateLimit-Reset: { $ref: '#/components/headers/RateLimitReset' }
       content:
         application/problem+json:
           schema: { $ref: '#/components/schemas/Problem' }
@@ -673,6 +937,9 @@ components:
       description: No (valid) session
       headers:
         X-Request-Id: { $ref: '#/components/headers/XRequestId' }
+        RateLimit-Limit: { $ref: '#/components/headers/RateLimitLimit' }
+        RateLimit-Remaining: { $ref: '#/components/headers/RateLimitRemaining' }
+        RateLimit-Reset: { $ref: '#/components/headers/RateLimitReset' }
       content:
         application/problem+json:
           schema: { $ref: '#/components/schemas/Problem' }
@@ -680,6 +947,9 @@ components:
       description: Authenticated, the resource is visible to you, but this action is not allowed
       headers:
         X-Request-Id: { $ref: '#/components/headers/XRequestId' }
+        RateLimit-Limit: { $ref: '#/components/headers/RateLimitLimit' }
+        RateLimit-Remaining: { $ref: '#/components/headers/RateLimitRemaining' }
+        RateLimit-Reset: { $ref: '#/components/headers/RateLimitReset' }
       content:
         application/problem+json:
           schema: { $ref: '#/components/schemas/Problem' }
@@ -687,6 +957,9 @@ components:
       description: No such resource, or one you may not see (indistinguishable on purpose)
       headers:
         X-Request-Id: { $ref: '#/components/headers/XRequestId' }
+        RateLimit-Limit: { $ref: '#/components/headers/RateLimitLimit' }
+        RateLimit-Remaining: { $ref: '#/components/headers/RateLimitRemaining' }
+        RateLimit-Reset: { $ref: '#/components/headers/RateLimitReset' }
       content:
         application/problem+json:
           schema: { $ref: '#/components/schemas/Problem' }
@@ -694,6 +967,9 @@ components:
       description: The Accept header excludes application/json
       headers:
         X-Request-Id: { $ref: '#/components/headers/XRequestId' }
+        RateLimit-Limit: { $ref: '#/components/headers/RateLimitLimit' }
+        RateLimit-Remaining: { $ref: '#/components/headers/RateLimitRemaining' }
+        RateLimit-Reset: { $ref: '#/components/headers/RateLimitReset' }
       content:
         application/problem+json:
           schema: { $ref: '#/components/schemas/Problem' }
@@ -701,6 +977,9 @@ components:
       description: The slot is already booked for another patient
       headers:
         X-Request-Id: { $ref: '#/components/headers/XRequestId' }
+        RateLimit-Limit: { $ref: '#/components/headers/RateLimitLimit' }
+        RateLimit-Remaining: { $ref: '#/components/headers/RateLimitRemaining' }
+        RateLimit-Reset: { $ref: '#/components/headers/RateLimitReset' }
       content:
         application/problem+json:
           schema: { $ref: '#/components/schemas/Problem' }
@@ -709,6 +988,9 @@ components:
       headers:
         Retry-After: { $ref: '#/components/headers/RetryAfter' }
         X-Request-Id: { $ref: '#/components/headers/XRequestId' }
+        RateLimit-Limit: { $ref: '#/components/headers/RateLimitLimit' }
+        RateLimit-Remaining: { $ref: '#/components/headers/RateLimitRemaining' }
+        RateLimit-Reset: { $ref: '#/components/headers/RateLimitReset' }
       content:
         application/problem+json:
           schema: { $ref: '#/components/schemas/Problem' }
@@ -717,6 +999,9 @@ components:
       headers:
         ETag: { $ref: '#/components/headers/ETag' }
         X-Request-Id: { $ref: '#/components/headers/XRequestId' }
+        RateLimit-Limit: { $ref: '#/components/headers/RateLimitLimit' }
+        RateLimit-Remaining: { $ref: '#/components/headers/RateLimitRemaining' }
+        RateLimit-Reset: { $ref: '#/components/headers/RateLimitReset' }
       content:
         application/problem+json:
           schema: { $ref: '#/components/schemas/Problem' }
@@ -724,6 +1009,9 @@ components:
       description: This write requires If-Match
       headers:
         X-Request-Id: { $ref: '#/components/headers/XRequestId' }
+        RateLimit-Limit: { $ref: '#/components/headers/RateLimitLimit' }
+        RateLimit-Remaining: { $ref: '#/components/headers/RateLimitRemaining' }
+        RateLimit-Reset: { $ref: '#/components/headers/RateLimitReset' }
       content:
         application/problem+json:
           schema: { $ref: '#/components/schemas/Problem' }
@@ -731,6 +1019,9 @@ components:
       description: The body exceeds the size cap
       headers:
         X-Request-Id: { $ref: '#/components/headers/XRequestId' }
+        RateLimit-Limit: { $ref: '#/components/headers/RateLimitLimit' }
+        RateLimit-Remaining: { $ref: '#/components/headers/RateLimitRemaining' }
+        RateLimit-Reset: { $ref: '#/components/headers/RateLimitReset' }
       content:
         application/problem+json:
           schema: { $ref: '#/components/schemas/Problem' }
@@ -738,6 +1029,9 @@ components:
       description: The body is not application/json
       headers:
         X-Request-Id: { $ref: '#/components/headers/XRequestId' }
+        RateLimit-Limit: { $ref: '#/components/headers/RateLimitLimit' }
+        RateLimit-Remaining: { $ref: '#/components/headers/RateLimitRemaining' }
+        RateLimit-Reset: { $ref: '#/components/headers/RateLimitReset' }
       content:
         application/problem+json:
           schema: { $ref: '#/components/schemas/Problem' }
@@ -745,11 +1039,25 @@ components:
       description: Well-formed, but semantically invalid (field-level issues), including a reused Idempotency-Key with a different body
       headers:
         X-Request-Id: { $ref: '#/components/headers/XRequestId' }
+        RateLimit-Limit: { $ref: '#/components/headers/RateLimitLimit' }
+        RateLimit-Remaining: { $ref: '#/components/headers/RateLimitRemaining' }
+        RateLimit-Reset: { $ref: '#/components/headers/RateLimitReset' }
       content:
         application/problem+json:
           schema: { $ref: '#/components/schemas/ValidationProblem' }
     TooManyRequests:
-      description: Per-caller idempotency-key quota exhausted
+      description: Rate limit exceeded for this budget (on POST /claims, also the per-caller idempotency-key quota). Wait Retry-After seconds, with jitter
+      headers:
+        Retry-After: { $ref: '#/components/headers/RetryAfter' }
+        X-Request-Id: { $ref: '#/components/headers/XRequestId' }
+        RateLimit-Limit: { $ref: '#/components/headers/RateLimitLimit' }
+        RateLimit-Remaining: { $ref: '#/components/headers/RateLimitRemaining' }
+        RateLimit-Reset: { $ref: '#/components/headers/RateLimitReset' }
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+    RateLimiterUnavailable:
+      description: The rate limiter is unavailable and this money write fails closed; retry after Retry-After
       headers:
         Retry-After: { $ref: '#/components/headers/RetryAfter' }
         X-Request-Id: { $ref: '#/components/headers/XRequestId' }

@@ -1,6 +1,6 @@
 # ADR-010: Resource model & error format
 
-- **Status:** Accepted (Ch 10)
+- **Status:** Accepted (Ch 10); amended by [ADR-011](ADR-011-keyset-pagination-and-rate-limit-policy.md) (Ch 11: the contract is now served under `/v1`, the paths below remain as a deprecated alias; cursors are signed; 429 from rate limiting on every operation)
 - **Date:** 2026-11-29
 - **Implemented in:** `api/openapi.yaml` (the contract), `.spectral.yaml` (its lint policy), `src/lib/problem.ts` (the error registry), `src/v1/{app,resources,router,http,idempotency,pagination,actor}.ts`, `src/v0/{app,http1,server}.ts`
 - **Enforced by:** `tests/v1/contract.test.ts` (server ⇄ spec), `tests/labs/spectral-rules.test.ts`, `tests/labs/no-adhoc-errors.test.ts`, `tests/v1/ch10-*.test.ts`
@@ -177,6 +177,7 @@ jitter. A 4xx is never produced by our bug, and a 5xx never by the caller's inpu
   function of the versioned state (`updatedAt` is part of it and moves with the version).
 - **Header/media-type versioning.** Not decided here (Ch 11). Nothing is
   versioned yet; `/v1` would be premature with one client and no breaking change.
+  (Decided in ADR-011 c: URI versioning, `/v1`, with these paths as a deprecated alias.)
 
 ## Consequences
 
