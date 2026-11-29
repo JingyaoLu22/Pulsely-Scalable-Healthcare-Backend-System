@@ -13,6 +13,8 @@ import { migrate, schemaIdent } from '../../src/db/migrate.js';
 
 export const LAB_DATABASE_URL = process.env.TEST_DATABASE_URL ?? 'postgres://pulsely:devpassword@127.0.0.1:5433/pulsely';
 export const SCHEMA_DIR = path.resolve('db/schema/pulsely');
+/** The schema version Ch 15 teaches: its drills pin it (later chapters evolve the schema). */
+export const CH15_SCHEMA = '0002_code_systems_and_diagnoses';
 
 // CPT descriptors are AMA-licensed: these are Pulsely's own short paraphrases.
 export const CPT: ReadonlyArray<[code: string, description: string, baseCents: number]> = [
@@ -124,9 +126,9 @@ export async function seedSynthetic(db: Queryable, data: SeedData = syntheticDat
 }
 
 /** A fresh schema with the Pulsely migrations applied. DROPs only the named LAB schema. */
-export async function freshSchema(pool: pg.Pool, schema: string): Promise<void> {
+export async function freshSchema(pool: pg.Pool, schema: string, upTo?: string): Promise<void> {
   await pool.query(`DROP SCHEMA IF EXISTS ${schemaIdent(schema)} CASCADE`);
-  await migrate(pool, { schema, dir: SCHEMA_DIR });
+  await migrate(pool, { schema, dir: SCHEMA_DIR, ...(upTo ? { upTo } : {}) });
 }
 
 /** Is the lab Postgres reachable? (Tests skip, visibly, when it isn't.) */
@@ -146,9 +148,9 @@ export async function labAvailable(): Promise<boolean> {
  * Run a lab in a FRESH schema of the lab Postgres: migrate, run, drop (unless `keep`).
  * `db` is a pool pinned to the schema (search_path), so concurrent work sees it too.
  */
-export async function withLabSchema<T>(schema: string, fn: (db: pg.Pool) => Promise<T>, o: { keep?: boolean; max?: number } = {}): Promise<T> {
+export async function withLabSchema<T>(schema: string, fn: (db: pg.Pool) => Promise<T>, o: { keep?: boolean; max?: number; upTo?: string } = {}): Promise<T> {
   const admin = createPool(LAB_DATABASE_URL, 1);
-  await freshSchema(admin, schema);
+  await freshSchema(admin, schema, o.upTo);
   const db = createPool(LAB_DATABASE_URL, o.max ?? 10, { searchPath: schema });
   try {
     return await fn(db);

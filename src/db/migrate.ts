@@ -25,10 +25,15 @@ export interface MigrateResult {
   skipped: string[];
 }
 
-export async function migrate(pool: pg.Pool, o: { schema: string; dir: string }): Promise<MigrateResult> {
+/**
+ * `upTo` pins a schema VERSION (inclusive): a chapter's labs run against the schema they
+ * teach (Ch 15's drills against 0001-0002), the way a git tag pins the code.
+ */
+export async function migrate(pool: pg.Pool, o: { schema: string; dir: string; upTo?: string }): Promise<MigrateResult> {
   const files = fs
     .readdirSync(o.dir)
     .filter((f) => /^\d{4}_[a-z0-9_]+\.sql$/.test(f))
+    .filter((f) => o.upTo === undefined || f.slice(0, -'.sql'.length) <= o.upTo)
     .sort();
   const client = await pool.connect();
   try {

@@ -1,0 +1,22 @@
+Ch 16: denormalizations and their owners · Postgres 16 lab · node v26.5.0
+
+  observation_count drift after inserts, deletes and moves (encounters wrong)            0
+  inserts/s, 8 writers × 300, trigger ON, each writer its own encounter                  9820
+  inserts/s, 8 writers × 300, trigger ON, all on ONE encounter (hot row)                 5065
+  inserts/s, 8 writers × 300, trigger OFF, all on one encounter                          11456
+    (with the trigger off, the counter is wrong by exactly the rows inserted meanwhile)  1 encounter(s) drifted
+  worklist rows: before / after 25 new encounters (no refresh) / after refresh           2000 / 2000 / 2025
+  REFRESH MATERIALIZED VIEW CONCURRENTLY over 2025 rows (ms)                             17.4
+  worklist read for one provider, next 30 (rows)                                         30
+
+Ch 16: denormalizations and their owners · Postgres 16 lab · node v26.5.0
+
+  observation_count drift after inserts, deletes and moves (encounters wrong)            0
+  inserts/s, 8 writers × 300, trigger ON, each writer its own encounter                  9819
+  inserts/s, 8 writers × 300, trigger ON, all on ONE encounter (hot row)                 4848
+  inserts/s, 8 writers × 300, trigger OFF, all on one encounter                          11453
+    (with the trigger off, the counter is wrong by exactly the rows inserted meanwhile)  1 encounter(s) drifted
+  worklist rows: before / after 25 new encounters (no refresh) / after refresh           2000 / 2000 / 2025
+  REFRESH MATERIALIZED VIEW CONCURRENTLY over 2025 rows (ms)                             15.9
+  worklist read for one provider, next 30 (rows)                                         30
+

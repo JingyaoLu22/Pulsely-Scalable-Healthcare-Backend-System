@@ -1,0 +1,22 @@
+Ch 16 Ex 4: the god table, refactored by expand/contract (each step rolled back and re-applied)
+
+  columns in clinical_items                                                      50
+  NULL cells (share of all cells)                                                79.1%
+  anomaly: a claim with NO charge                                                ACCEPTED
+  anomaly: an appointment with a CPT code and a paid amount                      ACCEPTED
+  anomaly: a second 09:00 slot for c-reyes (no per-type UNIQUE possible)         ACCEPTED
+  a 'status' query that forgot the type filter: rows with ANY status in ('signed','paid') 2
+  1 expand → tables                                                              clinical_items,gt_appointments,gt_claims,gt_encounters,gt_patients
+  1 rollback → tables                                                            clinical_items
+  2 backfilled + dual-written rows (patients/encounters/claims/appointments)     ["2","3","2","3"]
+  2 rollback → rows in new tables                                                0
+  3 reads agree (old shape vs new shape)                                         true
+  3 rollback = switch the reader flag back (no schema change); old reads unchanged since start changed by the live write (expected: +1 open slot for c-okafor)
+  4 contract → tables                                                            clinical_items_retired,gt_appointments,gt_claims,gt_encounters,gt_patients
+  4 after: a claim with NO charge                                                23502
+  4 after: a paid claim with no paid amount                                      23514 gt_claims_paid_check
+  4 after: a second 09:00 slot for c-reyes                                       23505 gt_appointments_provider_handle_starts_at_key
+  4 after: an appointment can't carry a CPT code (no such column)                42703
+  4 rollback → tables                                                            clinical_items,gt_appointments,gt_claims,gt_encounters,gt_patients
+  4 rollback → old writers dual-write again (gt_appointments rows)               4
+  4 re-applied → tables                                                          clinical_items_retired,gt_appointments,gt_claims,gt_encounters,gt_patients

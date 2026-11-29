@@ -7,7 +7,7 @@
  */
 import type pg from 'pg';
 import { pgErrorOf } from '../../src/db/pool.js';
-import { CPT, ICD10, withLabSchema } from './fixtures.js';
+import { CPT, ICD10, withLabSchema, CH15_SCHEMA } from './fixtures.js';
 
 const ids = async (db: pg.Pool, sql: string, params: unknown[] = []) => (await db.query(sql, params)).rows.map((r: Record<string, unknown>) => String(Object.values(r)[0]));
 
@@ -94,7 +94,7 @@ export async function runNormalization(db: pg.Pool) {
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) {
-  const r = await withLabSchema('ch15_normalize', runNormalization);
+  const r = await withLabSchema('ch15_normalize', runNormalization, { upTo: CH15_SCHEMA });
   console.log(`Ch 15 Ex 4: claims_with_patient_and_dx(claim_id, cpt_code, charge, patient_name, patient_mrn, dx_csv)\n`);
   console.log(`1NF, a repeating group in one cell ("which claims carry I10?" truth: ${r.truthI10.join(',')})`);
   console.log(`   dx_csv LIKE '%I10%'                  → ${r.like.join(',')}   (misses 'i10;E11.9': case)`);

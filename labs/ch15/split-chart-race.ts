@@ -14,7 +14,7 @@
 import type pg from 'pg';
 import { DuplicateMrnError, registerPatient } from '../../src/db/patients.js';
 import { pgErrorOf, SQLSTATE } from '../../src/db/pool.js';
-import { withLabSchema } from './fixtures.js';
+import { CH15_SCHEMA, withLabSchema } from './fixtures.js';
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
@@ -78,7 +78,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
       }
       return out;
     },
-    { max: 20 },
+    { max: 20, upTo: CH15_SCHEMA },
   );
   console.log('Ch 15 §1: the split-chart race · 200 MRNs × 2 simultaneous registrations · pool of 20 connections\n');
   const label = (v: string) =>

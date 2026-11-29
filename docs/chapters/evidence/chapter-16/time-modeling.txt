@@ -1,0 +1,19 @@
+Ch 16 Ex 5: time and lifecycle, on Pulsely’s schema (migrations 0001-0006)
+
+  charge for 99213 on 2026-02-15 (service date)                    12500
+  charge for 99213 on 2026-06-01                                   13500
+  an overlapping price period                                      23P01 service_charge_history_no_overlap
+  after a back-dated correction, the charge on 2026-02-25          12900
+    valid_from vs recorded_at of that correction                   2026-02-20 (valid) vs 2026-11-29 (recorded)
+  claim total at submission                                        12900 cents, line 1: 99213 (service link: 1)
+  the same claim after the service is retired AND deleted          12900 cents, line 1: 99213 (service link: NULL)
+  naive: claim before the service is deleted                       1 line(s), 12900 cents
+  naive: the same claim after "keeping things tidy" (CASCADE)      0 line(s), 0 cents
+  merge without a pointer (status 'merged', merged_into_id NULL)   23514 patients_merge_consistency_check
+  merge a chart into itself                                        23514 patients_not_merged_into_self_check
+  deleting the surviving chart a duplicate points at               23503 patients_merged_into_fkey
+  live charts for "Amara Abara" (merged excluded)                  1
+  note history of the encounter                                    edit v2 → sign v3 → amendment v4 → cosign v4
+  break-glass access with no justification                         23514 chart_access_audit_break_glass_check
+  "who viewed this chart in December?"                             c-reyes view 12-01 09:01, c-okafor view 12-01 11:30, c-okafor break_glass 12-01 23:50
+  which partition each audit row landed in                         chart_access_audit_2026_11, chart_access_audit_2026_12

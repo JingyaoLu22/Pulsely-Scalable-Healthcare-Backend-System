@@ -10,7 +10,7 @@ import { migrate, schemaIdent } from '../../src/db/migrate.js';
 import { DuplicateMrnError, NewPatient, registerPatient } from '../../src/db/patients.js';
 import { createPool } from '../../src/db/pool.js';
 import { proveConstraints } from '../../labs/ch15/constraint-proof.js';
-import { labAvailable, LAB_DATABASE_URL, SCHEMA_DIR, seedSynthetic, syntheticData, withLabSchema, CPT } from '../../labs/ch15/fixtures.js';
+import { CH15_SCHEMA, labAvailable, LAB_DATABASE_URL, SCHEMA_DIR, seedSynthetic, syntheticData, withLabSchema, CPT } from '../../labs/ch15/fixtures.js';
 import { runNormalization } from '../../labs/ch15/normalization.js';
 import { race, setupRace } from '../../labs/ch15/split-chart-race.js';
 import { runDrill } from '../../labs/ch15/three-valued-logic.js';
@@ -21,7 +21,7 @@ const schema = (name: string) => `t15_${name}_${process.pid}`;
 
 describe.skipIf(!available)('Ch 15 on the lab Postgres', () => {
   it('Ex 1: every invalid write is refused by the engine, with the named constraint', async () => {
-    const r = await withLabSchema(schema('constraints'), proveConstraints);
+    const r = await withLabSchema(schema('constraints'), proveConstraints, { upTo: CH15_SCHEMA });
     expect(r.map((a) => [a.sqlstate, a.constraint])).toEqual([
       ['23505', 'patients_mrn_key'],
       ['23503', 'claims_patient_id_fkey'],
@@ -67,13 +67,13 @@ describe.skipIf(!available)('Ch 15 on the lab Postgres', () => {
   });
 
   it('Ex 3: three-valued logic: every prediction holds (NOT IN with a NULL is empty, != drops the NULL row, COUNT(*) ≠ COUNT(col))', async () => {
-    const r = await withLabSchema(schema('tvl'), runDrill);
+    const r = await withLabSchema(schema('tvl'), runDrill, { upTo: CH15_SCHEMA });
     expect(r.realSchema).toMatch(/^23502/);
     expect(r.results.filter((c) => !c.match).map((c) => c.sql)).toEqual([]);
   });
 
   it('Ex 4: the flat table shows each anomaly; the decomposition answers exactly and is lossless', async () => {
-    const r = await withLabSchema(schema('norm'), runNormalization);
+    const r = await withLabSchema(schema('norm'), runNormalization, { upTo: CH15_SCHEMA });
     expect(r.like).toEqual(['1', '2', '3']); // misses the lowercase entry
     expect(r.split).toEqual(['1', '2']); // misses the spaced and ';'-separated entries
     expect(r.namesForAda).toHaveLength(2); // update anomaly
@@ -98,7 +98,7 @@ describe.skipIf(!available)('Ch 15 on the lab Postgres', () => {
         expect([b.splitCharts, b.outcomes['inserted'], b.outcomes['refused-by-engine']]).toEqual([0, 50, 50]);
         expect([c.splitCharts, c.outcomes['inserted'], c.outcomes['duplicate-mrn']]).toEqual([0, 50, 50]);
       },
-      { max: 20 },
+      { max: 20, upTo: CH15_SCHEMA },
     );
   });
 
@@ -120,8 +120,12 @@ describe.skipIf(!available)('Ch 15 on the lab Postgres', () => {
     const s = schema('mig');
     try {
       await pool.query(`DROP SCHEMA IF EXISTS ${schemaIdent(s)} CASCADE`);
-      expect(await migrate(pool, { schema: s, dir: SCHEMA_DIR })).toEqual({ applied: ['0001_patients_claims', '0002_code_systems_and_diagnoses'], skipped: [] });
-      expect(await migrate(pool, { schema: s, dir: SCHEMA_DIR })).toEqual({ applied: [], skipped: ['0001_patients_claims', '0002_code_systems_and_diagnoses'] });
+      const ch15 = ['0001_patients_claims', '0002_code_systems_and_diagnoses'];
+      expect(await migrate(pool, { schema: s, dir: SCHEMA_DIR, upTo: CH15_SCHEMA })).toEqual({ applied: ch15, skipped: [] });
+      const rest = await migrate(pool, { schema: s, dir: SCHEMA_DIR }); // the later chapters' migrations, on top
+      expect(rest.skipped).toEqual(ch15);
+      expect(rest.applied.length).toBeGreaterThan(0);
+      expect(await migrate(pool, { schema: s, dir: SCHEMA_DIR })).toEqual({ applied: [], skipped: [...ch15, ...rest.applied] });
       expect(() => schemaIdent('pulsely; DROP SCHEMA public')).toThrow(/refusing schema name/);
       expect(() => createPool(LAB_DATABASE_URL, 1, { searchPath: 'x,public' })).toThrow(/refusing search_path/);
     } finally {

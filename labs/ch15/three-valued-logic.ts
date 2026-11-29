@@ -11,7 +11,7 @@
  */
 import type pg from 'pg';
 import { pgErrorOf } from '../../src/db/pool.js';
-import { withLabSchema } from './fixtures.js';
+import { withLabSchema, CH15_SCHEMA } from './fixtures.js';
 
 interface Check {
   sql: string;
@@ -62,7 +62,7 @@ export async function runDrill(db: pg.Pool) {
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) {
-  const r = await withLabSchema('ch15_3vl', runDrill);
+  const r = await withLabSchema('ch15_3vl', runDrill, { upTo: CH15_SCHEMA });
   console.log(`Ch 15 Ex 3: three-valued logic\n\nPulsely's claims (cpt_code NOT NULL), INSERT … cpt_code = NULL → ${r.realSchema}\n`);
   console.log("scratch table drill_claims: (1,'99213') (2,'83036') (3,NULL); catalog: 99213, 83036, 80053\n");
   for (const c of r.results) {

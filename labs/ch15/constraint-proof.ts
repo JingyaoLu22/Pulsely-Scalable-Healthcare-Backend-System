@@ -7,7 +7,7 @@
  */
 import type pg from 'pg';
 import { pgErrorOf } from '../../src/db/pool.js';
-import { withLabSchema } from './fixtures.js';
+import { withLabSchema, CH15_SCHEMA } from './fixtures.js';
 
 export interface Attempt {
   attempt: string;
@@ -49,7 +49,7 @@ export async function proveConstraints(db: pg.Pool): Promise<Attempt[]> {
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) {
-  const results = await withLabSchema('ch15_constraints', proveConstraints);
+  const results = await withLabSchema('ch15_constraints', proveConstraints, { upTo: CH15_SCHEMA });
   console.log('Ch 15 Ex 1: every write below was REFUSED by the engine (PostgreSQL 16, lab)\n');
   for (const r of results) {
     console.log(`• ${r.attempt}\n    ${r.sqlstate}  ${r.constraint}\n    ERROR: ${r.message}\n    enforced: ${r.invariant}`);

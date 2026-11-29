@@ -9,7 +9,7 @@ import type pg from 'pg';
 import { z } from 'zod';
 import { billedChargesPerPatient, patientsWithoutClaims, submittedClaimsPerPatient, topProcedureCodes } from '../../src/db/billing-queries.js';
 import { Count } from '../../src/db/rows.js';
-import { seedSynthetic, withLabSchema } from './fixtures.js';
+import { seedSynthetic, withLabSchema, CH15_SCHEMA } from './fixtures.js';
 
 export async function runQuerySet(db: pg.Pool) {
   const seeded = await seedSynthetic(db);
@@ -36,7 +36,7 @@ export async function runQuerySet(db: pg.Pool) {
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) {
-  const r = await withLabSchema('ch15_queries', runQuerySet);
+  const r = await withLabSchema('ch15_queries', runQuerySet, { upTo: CH15_SCHEMA });
   const usd = (cents: number) => `$${(cents / 100).toFixed(2)}`;
   console.log(`Ch 15 Ex 2 · synthetic data: ${r.seeded.patients} patients, ${r.seeded.claims} claims, ${r.seeded.diagnoses} diagnosis lines\n`);
   console.log(`(a) submitted claims per patient (GROUP BY patient_id HAVING COUNT(*) > 0): ${r.a.length} patients; top 5:`);

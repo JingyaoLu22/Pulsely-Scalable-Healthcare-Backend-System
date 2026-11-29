@@ -108,9 +108,11 @@ distributed (V) → secured and operable (VI) → shipped (VII) → capstone (VI
 - **Book:** conceptual ER diagram; access-pattern inventory; per-aggregate physical decisions + **ADR-016**; god-table expand/contract refactor; time-modeling drill.
 - **Carried in (Ch 14):** v0's chart/vitals/documents/formulary routes become contract resources (real vitals/documents schema); the encounter workflow (arrived, in-progress, addenda to signed notes); a fee schedule (server-owned charge amounts).
 - **Carried in (Ch 15):** reconcile the Ch 15 teaching schema with the API's domain (UUIDv7 vs BIGINT ids, claim statuses incl. `accepted`, units, encounter link, clearinghouse ref) in the physical model; then the Postgres `ClaimRepository` adapter behind the Ch 14 port; real identifier modeling for MRNs.
+- **Decided:** model first (ER + 16-pattern inventory in the repo), then migrations 0003-0007 by EXPAND on top of Ch 15 (no replacement; contracts gated); snapshots on claim lines; valid-time fee schedule with EXCLUDE; partitioned append-only audits/alerts; worklist MV; ADR-016 with a per-aggregate schedule for leaving memory (Ch 17 patients/providers/slots/encounters; Ch 25-26 claims; Ch 28 alerts). The v0-routes carry-in is re-decided: their data is modeled here, their re-exposure moves to Ch 40 (strangler fig).
 
 ### Ch 17: Transactions, ACID, Isolation
 - **Book:** failing concurrent `bookSlot` test → fix three ways (atomic UPDATE, FOR UPDATE, optimistic version) with throughput/abort measurements; deadlock 40P01 + lock ordering; write skew under RR vs Serializable; ADR on isolation/concurrency.
+- **Carried in (Ch 16, ADR-016):** move patients, providers, slots and encounters from memory to Postgres behind the Ch 14 ports (the booking and charting concurrency exercises then run on the real store); slots have `status` + `version`, encounters `note_version`, ready for the three fixes.
 
 ### Ch 18: How Databases Store Bytes
 - **Book:** index prediction drill; selectivity with EXPLAIN on 5M observations; UUIDv4 vs bigserial page splits; inspect a SQLite B-tree on disk.
@@ -201,6 +203,7 @@ distributed (V) → secured and operable (VI) → shipped (VII) → capstone (VI
 
 ### Ch 40: Working in Brownfield Systems
 - **Book:** dependency graph + churn×coupling; git archaeology on a magic number; **inherit the 1,400-line legacy `ClaimService`**: characterization tests, seam, sprout prior-auth reservation behind a flag; strangler ADR for `FeeScheduleService`.
+- **Carried in (Ch 10/13/14/16):** v0's legacy routes (chart, vitals, documents, formulary) still delegated to v0's handler: migrate them into the contract behind a strangler facade (their data model exists since Ch 16).
 
 ### Ch 41: System Design Mastery
 - **Book:** 50M-patient capacity drill; URL-shortener design; Pulsely at 100× (worklist fan-out, alert dedup, search partitioning); narration drill.
