@@ -1,0 +1,50 @@
+# Spectral ruleset for api/openapi.yaml (Ch 10): the standard OpenAPI rules + Pulsely's
+# contract policy (ADR-010). `npm run lint:api` must report no errors AND no warnings.
+extends: [[spectral:oas, all]]
+rules:
+  pulsely-errors-are-problem-json:
+    description: Every 4xx/5xx response is an RFC 9457 application/problem+json document.
+    severity: error
+    given: $.paths.*.*.responses[?(@property >= '400')].content
+    then:
+      function: schema
+      functionOptions:
+        schema:
+          type: object
+          required: [application/problem+json]
+          additionalProperties: false
+          properties: { application/problem+json: { type: object } }
+  pulsely-operation-has-4xx:
+    description: Every operation documents how it fails (at least one 4xx).
+    severity: error
+    given: $.paths.*[get,put,post,delete,patch].responses
+    then:
+      function: schema
+      functionOptions:
+        schema:
+          type: object
+          patternProperties: { '^4[0-9]{2}$': {} }
+          minProperties: 2
+          anyOf: [{ required: ['400'] }, { required: ['401'] }, { required: ['404'] }, { required: ['406'] }]
+  pulsely-created-has-location:
+    description: A 201 says where the new resource lives (Location header).
+    severity: error
+    given: $.paths.*.*.responses['201']
+    then:
+      field: headers.Location
+      function: truthy
+  pulsely-every-response-has-request-id:
+    description: Every response (success or problem) echoes X-Request-Id.
+    severity: error
+    given: $.paths.*.*.responses.*
+    then:
+      field: headers.X-Request-Id
+      function: truthy
+  pulsely-no-credentials-in-query:
+    description: Tokens, keys and passwords never travel in the URL (logs, Referer, caches).
+    severity: error
+    given: $.paths.*.*.parameters[?(@.in == 'query')].name
+    then:
+      function: pattern
+      functionOptions:
+        notMatch: '/(token|key|secret|password|session)/i'

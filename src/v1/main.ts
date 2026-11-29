@@ -1,5 +1,5 @@
 /**
- * Pulsely v1 entry point (node:http; Ch 7–9).
+ * Pulsely v1 entry point (node:http; Ch 7–10).
  *
  *   npm run start:v1                      # 0.0.0.0:3100
  *   UV_THREADPOOL_SIZE=8 npm run start:v1 # must be set BEFORE start: read once by libuv
@@ -14,6 +14,8 @@
  *   PULSELY_CPU_THREADS / PULSELY_CPU_QUEUE          piscina pool bounds (default 4 / 64)
  *   PULSELY_EXPORT_MAX_ROWS / _TIME_CAP_MS / _MAX_CONCURRENT   export caps (1,000,000 / 25,000 / 4)
  *   PULSELY_READINESS_DRAIN_DELAY_MS / PULSELY_DRAIN_DEADLINE_MS / PULSELY_KILL_GRACE_MS   ADR-008
+ *   PULSELY_IDEMPOTENCY_TTL_MS / _MAX_KEYS / _SWEEP_MS   claim Idempotency-Key store (24 h / 1000 per caller / 5 min), ADR-010
+ *   PULSELY_CLEARINGHOUSE_LATENCY_MS                  the stub clearinghouse's round trip (default 50)
  *   PULSELY_LAB_ROUTES=1, PULSELY_LAB_LEAK=…, PULSELY_LAB_REASON_GATE=naive|bounded|safe   LAB ONLY
  * Signals: SIGTERM/SIGINT → graceful drain (ADR-008); SIGUSR2 → write a heap snapshot (contains PHI!).
  * Exit codes: 0 drained, 1 drain deadline hit (ADR-008), 78 invalid configuration.
@@ -31,6 +33,8 @@ import { createLoopLagMonitor } from './loop-lag.js';
 import { createProcessPool, type OffloadPool } from './offload.js';
 import { rankPanelSync } from './panel.js';
 import { createCpuPool, type CpuPool } from './piscina-pool.js';
+import { createClearinghouse } from './clearinghouse.js';
+import { IdempotencyStore } from './idempotency.js';
 import { createV1Server } from './server.js';
 import { analyzeBundle } from './tasks.js';
 import { createStore } from '../v0/store.js';
@@ -75,6 +79,15 @@ if (c.PULSELY_EXPORT_TIME_CAP_MS >= c.PULSELY_DRAIN_DEADLINE_MS)
 if (c.PULSELY_LAB_LEAK !== 'none') always(`[WARNING] PULSELY_LAB_LEAK=${c.PULSELY_LAB_LEAK}: a memory leak is planted on purpose (lab only)`);
 if (c.PULSELY_LAB_REASON_GATE !== 'safe') always(`[WARNING] PULSELY_LAB_REASON_GATE=${c.PULSELY_LAB_REASON_GATE}: POST /encounters is ReDoS-able on purpose (lab only)`);
 
+// The idempotency store's cleanup job (ADR-010 §c): expired keys of callers who
+// never come back are dropped on a timer, not only when that caller returns.
+const idempotency = new IdempotencyStore({ ttlMs: c.PULSELY_IDEMPOTENCY_TTL_MS, maxKeysPerPrincipal: c.PULSELY_IDEMPOTENCY_MAX_KEYS });
+const sweeper = setInterval(() => {
+  const removed = idempotency.sweepExpired();
+  if (removed) log(`[idempotency] swept ${removed} expired key(s)`);
+}, c.PULSELY_IDEMPOTENCY_SWEEP_MS);
+sweeper.unref();
+
 let lifecycleRef: Lifecycle | undefined;
 const server = createV1Server({
   store: createStore(),
@@ -93,6 +106,8 @@ const server = createV1Server({
   chartCacheEntries: c.PULSELY_CHART_CACHE_ENTRIES,
   leak: c.PULSELY_LAB_LEAK,
   reasonGate: c.PULSELY_LAB_REASON_GATE,
+  idempotency,
+  clearinghouse: createClearinghouse(c.PULSELY_CLEARINGHOUSE_LATENCY_MS),
   trustedProxies: c.PULSELY_TRUSTED_PROXIES,
   labRoutes: c.PULSELY_LAB_ROUTES,
   pbkdf2Iterations: c.PULSELY_PBKDF2_ITERATIONS,
@@ -109,6 +124,7 @@ const lifecycle = createLifecycle({
   drainDeadlineMs: c.PULSELY_DRAIN_DEADLINE_MS,
   killGraceMs: c.PULSELY_KILL_GRACE_MS,
   closers: [
+    { name: 'idempotency sweeper', close: async () => clearInterval(sweeper) },
     { name: 'cpu pool', close: async () => cpuPool?.close() },
     { name: 'process pool', close: async () => processPool?.close() },
     { name: 'postgres pool', close: async () => db?.end() },

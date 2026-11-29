@@ -85,7 +85,10 @@ describe('Pulsely v1 on node:http: the Ch 7 endpoints', () => {
 
 describe('v0 contract preserved on the new transport', () => {
   it('delegated routes behave as in v0', async () => {
-    expect((await (await fetch(`${base}/patients/p-1002`)).json()).name).toBe('Zoë Okafor');
+    // Ch 10: /patients/{patientId} is now a CONTRACT resource (PHI): a session is required
+    // and only the care team sees it. v0's own server still answers it unauthenticated.
+    expect((await fetch(`${base}/patients/p-1002`)).status).toBe(401);
+    expect((await (await fetch(`${base}/patients/p-1002`, { headers: { cookie: 'pulsely_session=sess-okafor' } })).json()).name).toBe('Zoë Okafor');
     const created = await fetch(`${base}/patients/p-1001/vitals`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },

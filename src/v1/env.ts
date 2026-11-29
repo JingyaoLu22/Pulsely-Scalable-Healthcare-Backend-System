@@ -64,6 +64,12 @@ export const EnvSchema = z.object({
   PULSELY_LAB_LEAK: z.enum(LEAK_MODES).default('none'),
   PULSELY_LAB_REASON_GATE: z.enum(REASON_GATES).default('safe'),
   PULSELY_HEAP_DIR: z.string().min(1).optional(),
+  // Ch 10 (ADR-010 §c): how long a claim's Idempotency-Key is remembered. The book's
+  // "24-48 h is typical": bounded to [1 min, 48 h] so a typo can't make it forever.
+  PULSELY_IDEMPOTENCY_TTL_MS: int(24 * 60 * 60 * 1000).pipe(z.number().min(60_000).max(48 * 60 * 60 * 1000)),
+  PULSELY_IDEMPOTENCY_MAX_KEYS: int(1000).pipe(z.number().min(1)),
+  PULSELY_IDEMPOTENCY_SWEEP_MS: int(5 * 60 * 1000).pipe(z.number().min(1000)),
+  PULSELY_CLEARINGHOUSE_LATENCY_MS: int(50),
   UV_THREADPOOL_SIZE: int(4).pipe(z.number().min(1).max(1024)),
 });
 export type Config = z.output<typeof EnvSchema>;

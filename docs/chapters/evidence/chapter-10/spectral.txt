@@ -1,0 +1,13 @@
+$ npm run lint:api   # the published contract
+No results with a severity of 'warn' or higher found!
+
+$ npx tsx labs/ch10/break-spec.ts broken.yaml && npx spectral lint broken.yaml -r .spectral.yaml
+
+broken.yaml
+  67:17  error  pulsely-no-credentials-in-query        Tokens, keys and passwords never travel in the URL (logs, Referer, caches).  paths./patients.get.parameters[2].name
+  76:19  error  pulsely-every-response-has-request-id  Every response (success or problem) echoes X-Request-Id.                     paths./patients.get.responses[200].headers
+ 168:19  error  pulsely-created-has-location           A 201 says where the new resource lives (Location header).                   paths./encounters.post.responses[201].headers
+ 332:17  error  pulsely-operation-has-4xx              Every operation documents how it fails (at least one 4xx).                   paths./appointment-slots/{slotId}.get.responses
+ 561:19  error  pulsely-errors-are-problem-json        Every 4xx/5xx response is an RFC 9457 application/problem+json document.     paths./claims/{claimId}.get.responses[404].content
+
+✖ 5 problems (5 errors, 0 warnings, 0 infos, 0 hints)

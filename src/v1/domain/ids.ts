@@ -7,7 +7,7 @@
  * The ONLY way to obtain a branded id is to PARSE one: the schema checks the
  * runtime shape and mints the brand in the same step (parse, don't validate).
  */
-import { randomUUID } from 'node:crypto';
+import { randomUUIDv7 } from 'node:crypto';
 import { z } from 'zod';
 
 export const PatientIdSchema = z.string().regex(/^p-\d{4}$/, 'expected a patient id like p-1001').brand<'PatientId'>();
@@ -22,6 +22,11 @@ export type EncounterId = z.infer<typeof EncounterIdSchema>;
 export const ClaimIdSchema = z.uuid().brand<'ClaimId'>();
 export type ClaimId = z.infer<typeof ClaimIdSchema>;
 
-/** Server-minted ids go through the same schema: no `as EncounterId` anywhere. */
-export const newEncounterId = (): EncounterId => EncounterIdSchema.parse(randomUUID());
-export const newClaimId = (): ClaimId => ClaimIdSchema.parse(randomUUID());
+/**
+ * Server-minted ids go through the same schema: no `as EncounterId` anywhere.
+ * UUIDv7 (Ch 10): time-ordered to the millisecond, so the keyset order of a
+ * collection (sorted by id) is creation order. Ties within one millisecond are
+ * in random order: "oldest first" holds at millisecond resolution.
+ */
+export const newEncounterId = (): EncounterId => EncounterIdSchema.parse(randomUUIDv7());
+export const newClaimId = (): ClaimId => ClaimIdSchema.parse(randomUUIDv7());

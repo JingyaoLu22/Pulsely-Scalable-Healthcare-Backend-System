@@ -17,12 +17,13 @@
  * that order holds trivially. Once handlers await a database, the server must
  * queue responses per connection. Ch 7's `http` module does that for us.
  *
- * Errors use ad-hoc `{ error }` bodies. Ch 10 replaces them with one
- * problem+json chokepoint (and the book asks us to delete every ad-hoc shape then).
+ * Errors are RFC 9457 problem documents (Ch 10): every error below is a
+ * `problemResponse(type, detail)` from the shared registry; there are no ad-hoc
+ * `{ error }` bodies left (tests/labs/no-adhoc-errors.test.ts keeps it that way).
  */
 import { createHash } from 'node:crypto';
-import { json, type HttpResponse, type ParsedRequest } from './http1.js';
-import { sessionFromCookie } from './lab-sessions.js';
+import { json, problemResponse, type HttpResponse, type ParsedRequest } from './http1.js';
+import { LAB_CHALLENGE, sessionFromCookie } from './lab-sessions.js';
 import type { Store } from './store.js';
 import { VitalReading } from './vitals.js';
 import { group } from '../lib/regex.js';
@@ -31,6 +32,8 @@ import { group } from '../lib/regex.js';
 export interface RequestContext {
   clientIp: string;
   protocol: 'http' | 'https';
+  /** Correlation id (Ch 10): echoed as X-Request-Id and used as a problem's `instance`. */
+  requestId?: string;
 }
 
 export type Handler = (req: ParsedRequest, ctx: RequestContext) => HttpResponse;
@@ -70,9 +73,13 @@ const FORMULARY = [
 ];
 
 export function createApp(store: Store, lifecycle: AppLifecycle = ALWAYS_READY, options: AppOptions = {}): Handler {
-  return (req) => {
+  return (req, ctx) => {
     const { method, path } = req;
     let m: RegExpExecArray | null;
+    const instance = ctx.requestId;
+    const notFound = (detail: string) => problemResponse('not-found', detail, { instance });
+    const methodNotAllowed = (allow: string) =>
+      problemResponse('method-not-allowed', `${method} is not supported here; use ${allow}`, { instance, headers: { Allow: allow } });
 
     if (path === '/') {
       if (method !== 'GET') return methodNotAllowed('GET');
@@ -87,10 +94,12 @@ export function createApp(store: Store, lifecycle: AppLifecycle = ALWAYS_READY, 
     // Readiness gates TRAFFIC (the load balancer's question), not restarts. It
     // flips to 503 the moment we start draining, so the LB stops routing new
     // requests here BEFORE we stop accepting connections.
+    // ADR-010 exception: a probe's 503 is a HEALTH DOCUMENT for the LB's status
+    // check, not an API error, so it is not a problem document.
     if (path === '/readyz') {
       return lifecycle.isReady()
         ? json(200, { status: 'ready' }, { 'Cache-Control': 'no-store' })
-        : json(503, { status: 'draining' }, { 'Cache-Control': 'no-store' });
+        : json(503, { status: 'draining' }, { 'Cache-Control': 'no-store' }); // problem-exempt: readiness probe document (ADR-010)
     }
 
     if (path === '/reference/formulary') {
@@ -106,29 +115,29 @@ export function createApp(store: Store, lifecycle: AppLifecycle = ALWAYS_READY, 
 
     if ((m = CHART.exec(path))) {
       if (method !== 'GET') return methodNotAllowed('GET');
-      return chart(store, group(m, 1), req, options);
+      return chart(store, group(m, 1), req, options, instance);
     }
 
     if ((m = PATIENT.exec(path))) {
       if (method !== 'GET') return methodNotAllowed('GET');
       const patient = store.getPatient(group(m, 1));
-      return patient ? json(200, patient) : json(404, { error: 'patient not found' });
+      return patient ? json(200, patient) : notFound('no such patient');
     }
 
     if ((m = VITALS.exec(path))) {
       const patientId = group(m, 1);
-      if (!store.getPatient(patientId)) return json(404, { error: 'patient not found' });
+      if (!store.getPatient(patientId)) return notFound('no such patient');
 
       if (method === 'GET') return json(200, { items: store.listVitals(patientId) });
-      if (method === 'POST') return recordVital(store, patientId, req.body);
+      if (method === 'POST') return recordVital(store, patientId, req.body, instance);
       return methodNotAllowed('GET, POST');
     }
 
     if ((m = DOCUMENT.exec(path))) {
       if (method !== 'GET') return methodNotAllowed('GET');
-      if (!store.getPatient(group(m, 1))) return json(404, { error: 'patient not found' });
+      if (!store.getPatient(group(m, 1))) return notFound('no such patient');
       const n = Number(m[3]);
-      if (n < 1 || n > DOCUMENT_COUNT) return json(404, { error: 'document not found' });
+      if (n < 1 || n > DOCUMENT_COUNT) return notFound('no such document');
       return {
         status: 200,
         headers: { 'Content-Type': 'application/octet-stream', 'Cache-Control': 'private, no-store' },
@@ -139,7 +148,7 @@ export function createApp(store: Store, lifecycle: AppLifecycle = ALWAYS_READY, 
     if ((m = DOCUMENTS.exec(path))) {
       const patientId = group(m, 1);
       if (method !== 'POST') return methodNotAllowed('POST');
-      if (!store.getPatient(patientId)) return json(404, { error: 'patient not found' });
+      if (!store.getPatient(patientId)) return notFound('no such patient');
       // v0 receives the WHOLE body into memory before this handler runs: the
       // framer buffers Content-Length bytes. That is exactly the off-heap
       // pressure Ch 3 Exercise 4 measures. The document is fingerprinted and
@@ -152,29 +161,29 @@ export function createApp(store: Store, lifecycle: AppLifecycle = ALWAYS_READY, 
       });
     }
 
-    return json(404, { error: 'not found' });
+    return notFound(`no resource at ${path}`);
   };
 }
 
 /**
- * The chart: the same URL gives a DIFFERENT answer per viewer (401 / 403 /
+ * The chart: the same URL gives a DIFFERENT answer per viewer (401 / 404 /
  * 200 with that clinician's view). Hence the cache-correctness invariant:
  * `Cache-Control: private, no-store` keeps it out of every shared cache, and
  * `Vary: Cookie` says the response depends on who asked.
  */
-function chart(store: Store, patientId: string, req: ParsedRequest, options: AppOptions): HttpResponse {
+function chart(store: Store, patientId: string, req: ParsedRequest, options: AppOptions, instance: string | undefined): HttpResponse {
   const cacheHeaders: Record<string, string> = options.unsafeChartCaching
     ? { 'Cache-Control': 'public, max-age=60' } // ← the bug the drill reproduces
     : { 'Cache-Control': 'private, no-store', Vary: 'Cookie' };
 
   const session = sessionFromCookie(req.headers['cookie']);
-  if (!session) return json(401, { error: 'sign in required' }, { 'Cache-Control': 'no-store' });
+  const noStore = { 'Cache-Control': 'no-store' };
+  if (!session) return problemResponse('unauthorized', 'sign in required', { instance, headers: { ...noStore, 'WWW-Authenticate': LAB_CHALLENGE } });
   const patient = store.getPatient(patientId);
-  if (!patient) return json(404, { error: 'patient not found' }, { 'Cache-Control': 'no-store' });
-  if (!session.careTeam.includes(patientId)) {
-    // Not on the care team: this clinician must NOT see this chart.
-    return json(403, { error: 'not on this patient’s care team' }, { 'Cache-Control': 'no-store' });
-  }
+  // ADR-010's 404-vs-403 policy: off the care team is answered EXACTLY like "no such
+  // patient". A 403 would confirm the patient exists, and for a patient that is PHI.
+  // (Ch 6 answered 403 here; changed deliberately in Ch 10.)
+  if (!patient || !session.careTeam.includes(patientId)) return problemResponse('not-found', 'no such patient', { instance, headers: noStore });
   return json(
     200,
     {
@@ -209,13 +218,13 @@ function syntheticDocument(key: string): Buffer {
   return buf;
 }
 
-function recordVital(store: Store, patientId: string, body: Buffer): HttpResponse {
+function recordVital(store: Store, patientId: string, body: Buffer, instance: string | undefined): HttpResponse {
   let parsed: unknown;
   try {
     // fatal: true makes invalid UTF-8 an error, not U+FFFD garbage in a chart.
     parsed = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(body));
   } catch {
-    return json(400, { error: 'body must be valid UTF-8 JSON' });
+    return problemResponse('bad-request', 'body must be valid UTF-8 JSON', { instance }); // 400: could not even parse it
   }
   // The parse gate (Ch 9): `unknown` in, a typed VitalReading out, or a 400 that
   // says exactly which field is wrong. Until Ch 9 this handler copied
@@ -224,15 +233,13 @@ function recordVital(store: Store, patientId: string, body: Buffer): HttpRespons
   // that tries to supply them, instead of silently dropping them.
   const r = VitalReading.safeParse(parsed);
   if (!r.success) {
-    return json(400, {
-      error: 'invalid vital',
-      issues: r.error.issues.map((i) => ({ path: i.path.map(String).join('.') || '(body)', code: i.code, message: i.message })),
+    // 422 (Ch 10 policy): well-formed JSON that fails the schema
+    return problemResponse('validation', 'invalid vital', {
+      instance,
+      extensions: { issues: r.error.issues.map((i) => ({ path: i.path.map(String).join('.') || '(body)', code: i.code, message: i.message })) },
     });
   }
   const vital = store.addVital(patientId, r.data);
   return json(201, vital);
 }
 
-function methodNotAllowed(allow: string): HttpResponse {
-  return json(405, { error: 'method not allowed' }, { Allow: allow });
-}

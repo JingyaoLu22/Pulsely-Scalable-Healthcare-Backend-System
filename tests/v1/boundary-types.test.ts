@@ -9,7 +9,7 @@
 import { describe, expect, expectTypeOf, it } from 'vitest';
 import { CreateClaimRequest, toClaimResponse, type ValidatedClaim } from '../../src/v1/contracts/claims.js';
 import { createEncounterRequest, NAIVE_REASON, SAFE_REASON, toEncounterResponse } from '../../src/v1/contracts/encounters.js';
-import { draftClaim, totalCents } from '../../src/v1/domain/claims.js';
+import { draftClaim, markSubmitted, totalCents } from '../../src/v1/domain/claims.js';
 import { scheduleEncounter } from '../../src/v1/domain/encounters.js';
 import { EncounterIdSchema, PatientIdSchema, ProviderIdSchema, type EncounterId } from '../../src/v1/domain/ids.js';
 import { createClinicalStore } from '../../src/v1/clinical-store.js';
@@ -94,10 +94,32 @@ describe('DTOs are not entities', () => {
     const provider = ProviderIdSchema.parse('c-reyes');
     const input = createEncounterRequest().parse({ patientId: 'p-1001', reason: 'Follow-up: BP check', durationMinutes: 20, scheduledFor: '2026-12-01T09:00:00Z' });
     const encounter = scheduleEncounter(input, provider, new Date('2026-11-25T10:00:00Z'));
-    expect(Object.keys(toEncounterResponse(encounter)).sort()).toEqual(['createdAt', 'durationMinutes', 'id', 'patientId', 'reason', 'scheduledFor', 'status']);
-    const claim = draftClaim(CreateClaimRequest.parse({ ...goodClaim, encounterId: encounter.id }), encounter, provider, new Date());
+    // Ch 10 added `note` and `updatedAt` to the representation, deliberately and additively (the
+    // ETag carries the version, so `version` still stays inside)
+    expect(Object.keys(toEncounterResponse(encounter)).sort()).toEqual([
+      'createdAt',
+      'durationMinutes',
+      'id',
+      'note',
+      'patientId',
+      'reason',
+      'scheduledFor',
+      'status',
+      'updatedAt',
+    ]);
+    const claim = markSubmitted(draftClaim(CreateClaimRequest.parse({ ...goodClaim, encounterId: encounter.id }), encounter, provider, new Date()), 'CH-000001');
     expect(claim.createdBy).toBe('c-reyes'); // the entity has it…
-    expect(Object.keys(toClaimResponse(claim)).sort()).toEqual(['chargeAmountCents', 'cptCode', 'createdAt', 'encounterId', 'id', 'status', 'totalCents', 'units']); // …the DTO does not
+    expect(Object.keys(toClaimResponse(claim)).sort()).toEqual([
+      'chargeAmountCents',
+      'clearinghouseRef',
+      'cptCode',
+      'createdAt',
+      'encounterId',
+      'id',
+      'status',
+      'totalCents',
+      'units',
+    ]); // …the DTO does not
   });
 });
 

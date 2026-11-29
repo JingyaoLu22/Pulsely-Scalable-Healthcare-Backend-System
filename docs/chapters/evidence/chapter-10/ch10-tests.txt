@@ -1,0 +1,63 @@
+
+ RUN  v5.1.2 /Users/<user>/code/Pulsely
+
+ ✓ tests/labs/no-adhoc-errors.test.ts > no ad-hoc error shapes (Ch 10 Ex 4) > the detector catches each forbidden shape (and ignores comments and strings) 3ms
+ ✓ tests/labs/no-adhoc-errors.test.ts > no ad-hoc error shapes (Ch 10 Ex 4) > src/ has none 10ms
+ ✓ tests/v1/ch10-problems.test.ts > the four domain errors, exact wire shape (Ex 4) > not-found (404) 14ms
+ ✓ tests/v1/ch10-problems.test.ts > the four domain errors, exact wire shape (Ex 4) > forbidden (403): visible, but not an action you may take 6ms
+ ✓ tests/v1/ch10-problems.test.ts > the four domain errors, exact wire shape (Ex 4) > validation (422) with field-level issues 3ms
+ ✓ tests/v1/ch10-problems.test.ts > the four domain errors, exact wire shape (Ex 4) > slot-unavailable (409): two front-desk staff, one 9:00 slot 5ms
+ ✓ tests/v1/ch10-problems.test.ts > the rest of the status policy (ADR-010) > 401 + WWW-Authenticate without a session 3ms
+ ✓ tests/v1/ch10-problems.test.ts > the rest of the status policy (ADR-010) > a garbage session cookie is the CALLER’s problem (401), never our 500: prototype names find nothing 18ms
+ ✓ tests/v1/ch10-problems.test.ts > the rest of the status policy (ADR-010) > 400 for syntax (broken JSON, bad query param), 422 for semantics 7ms
+ ✓ tests/v1/ch10-problems.test.ts > the rest of the status policy (ADR-010) > 405 + Allow for a known path with the wrong method (was 404 in Ch 9); HEAD appears wherever GET does 7ms
+ ✓ tests/v1/ch10-problems.test.ts > the rest of the status policy (ADR-010) > 406 when Accept excludes JSON; q=0 counts as excluded; */* and absent are fine 5ms
+ ✓ tests/v1/ch10-problems.test.ts > the rest of the status policy (ADR-010) > 415 for a non-JSON body, 413 over the body cap 4ms
+ ✓ tests/v1/ch10-problems.test.ts > the rest of the status policy (ADR-010) > a 4xx never comes from our bugs, a 5xx never from the caller: 500 is generic, internals go to the LOG only 4ms
+ ✓ tests/v1/ch10-problems.test.ts > the rest of the status policy (ADR-010) > X-Request-Id: adopted from upstream when well-formed, minted otherwise, on success responses too 3ms
+ ✓ tests/v1/ch10-problems.test.ts > the rest of the status policy (ADR-010) > v0 routes delegated through v1 speak the same problem shape, with the same instance 2ms
+ ✓ tests/v1/ch10-problems.test.ts > the rest of the status policy (ADR-010) > a framing error node:http rejects before any handler is a problem document too 1ms
+ ✓ tests/v1/ch10-problems.test.ts > the chokepoint itself (unit) > headers a handler staged before throwing do not leak into the problem (only X-Request-Id survives) 1ms
+ ✓ tests/v1/ch10-problems.test.ts > the chokepoint itself (unit) > extensions can never overwrite the five standard members 0ms
+ ✓ tests/v1/ch10-problems.test.ts > the chokepoint itself (unit) > every registry type is a stable URI under the Pulsely namespace and its status is 4xx/5xx 0ms
+ ✓ tests/v1/ch10-problems.test.ts > the chokepoint itself (unit) > router: templates compile to one-segment params; HEAD falls back to GET only with autoHead 0ms
+ ✓ tests/v1/ch10-problems.test.ts > v0 over a raw socket speaks problem+json too > 404 / 405 from the handler: problem documents with instance = X-Request-Id 3ms
+ ✓ tests/v1/ch10-problems.test.ts > v0 over a raw socket speaks problem+json too > a framer error (431) is a problem document 1ms
+ ✓ tests/v1/ch10-idempotency.test.ts > POST /claims with Idempotency-Key (Ex 2) > two identical requests, same key → exactly ONE claim and ONE clearinghouse submission; the 2nd is a replay 35ms
+ ✓ tests/v1/ch10-idempotency.test.ts > POST /claims with Idempotency-Key (Ex 2) > key order and whitespace do not make a "different" request (canonical fingerprint) 16ms
+ ✓ tests/v1/ch10-conditional.test.ts > READ path: ETag + If-None-Match > GET carries a strong ETag; If-None-Match with it → 304, no body, same ETag 20ms
+ ✓ tests/v1/ch10-conditional.test.ts > READ path: ETag + If-None-Match > If-None-Match uses WEAK comparison (W/"v1" matches) and accepts a list 12ms
+ ✓ tests/v1/ch10-conditional.test.ts > READ path: ETag + If-None-Match > HEAD: the GET headers (ETag, Content-Length) without the body; conditional too 13ms
+ ✓ tests/v1/ch10-conditional.test.ts > WRITE path: If-Match (optimistic concurrency, no lost update) > PUT without If-Match → 428: the contract forbids blind overwrites of a clinical note 3ms
+ ✓ tests/v1/ch10-conditional.test.ts > WRITE path: If-Match (optimistic concurrency, no lost update) > two clinicians edit the same version: the first wins (200, "v2"); the second gets 412, not a silent clobber 14ms
+ ✓ tests/v1/ch10-conditional.test.ts > WRITE path: If-Match (optimistic concurrency, no lost update) > after a write, the old copy no longer revalidates: If-None-Match "v1" → 200 + "v2" 4ms
+ ✓ tests/v1/ch10-conditional.test.ts > WRITE path: If-Match (optimistic concurrency, no lost update) > If-Match uses STRONG comparison: W/"v1" never matches; * matches any current version 5ms
+ ✓ tests/v1/ch10-conditional.test.ts > WRITE path: If-Match (optimistic concurrency, no lost update) > PUT is EARNED-idempotent: re-sending the same state changes nothing (same ETag, same updatedAt) 5ms
+ ✓ tests/v1/ch10-conditional.test.ts > WRITE path: If-Match (optimistic concurrency, no lost update) > the lost-response retry: the same PUT with the OLD ETag gets 200 (already applied, RFC 9110 §13.1.1), not 412 7ms
+ ✓ tests/v1/ch10-conditional.test.ts > WRITE path: If-Match (optimistic concurrency, no lost update) > the precondition outranks the content: a stale If-Match with an invalid body is 412, not 422 8ms
+ ✓ tests/v1/ch10-conditional.test.ts > WRITE path: If-Match (optimistic concurrency, no lost update) > PUT replaces the EDITABLE representation only: server-owned fields are rejected, not ignored 5ms
+ ✓ tests/v1/ch10-conditional.test.ts > WRITE path: If-Match (optimistic concurrency, no lost update) > an encounter you may not see is a 404 for every method (never 412/428, which would confirm it exists) 7ms
+ ✓ tests/v1/ch10-conditional.test.ts > validator helpers (unit) > etagFor / ifNoneMatchHits / ifMatchHolds 0ms
+ ✓ tests/v1/contract.test.ts > api/openapi.yaml ⇄ the running server > 1. the server routes exactly the operations the contract publishes 1ms
+ ✓ tests/v1/ch10-idempotency.test.ts > POST /claims with Idempotency-Key (Ex 2) > a retry that arrives WHILE the first is in flight gets 409 + Retry-After, then the replay 158ms
+ ✓ tests/v1/ch10-idempotency.test.ts > POST /claims with Idempotency-Key (Ex 2) > 50 concurrent requests with ONE key → exactly one claim; every 201 is the same claim 63ms
+ ✓ tests/v1/ch10-idempotency.test.ts > POST /claims with Idempotency-Key (Ex 2) > same key, DIFFERENT body → 422 idempotency-key-reused, nothing submitted 11ms
+ ✓ tests/v1/ch10-idempotency.test.ts > POST /claims with Idempotency-Key (Ex 2) > no key → 400 (policy: claim writes REQUIRE one); a malformed key → 400 naming the header 4ms
+ ✓ tests/v1/ch10-idempotency.test.ts > POST /claims with Idempotency-Key (Ex 2) > keys are scoped per principal: the same key from two callers never collides or replays across 8ms
+ ✓ tests/v1/ch10-idempotency.test.ts > POST /claims with Idempotency-Key (Ex 2) > a deterministic 4xx is stored and replayed too (a retry gets the same answer) 3ms
+ ✓ tests/v1/ch10-idempotency.test.ts > POST /claims with Idempotency-Key (Ex 2) > a 5xx releases the key: the retry runs for real and succeeds once 11ms
+ ✓ tests/v1/ch10-idempotency.test.ts > POST /claims with Idempotency-Key (Ex 2) > the duplicate-key hit rate is on /metrics (§5 dashboard) 11ms
+ ✓ tests/v1/ch10-idempotency.test.ts > IdempotencyStore (unit) > TTL: an expired key may be reused for a new request 0ms
+ ✓ tests/v1/ch10-idempotency.test.ts > IdempotencyStore (unit) > per-principal quota: the store cannot be flooded into a memory DoS 0ms
+ ✓ tests/v1/ch10-idempotency.test.ts > IdempotencyStore (unit) > sweepExpired() is the cleanup job: it frees keys of callers who never come back 0ms
+ ✓ tests/v1/ch10-idempotency.test.ts > IdempotencyStore (unit) > canonical fingerprint: key order is irrelevant, values and path are not 0ms
+ ✓ tests/v1/contract.test.ts > api/openapi.yaml ⇄ the running server > 2. every response in a full scenario conforms (status, headers, media type, body schema) 296ms
+ ✓ tests/v1/contract.test.ts > api/openapi.yaml ⇄ the running server > 3. every documented (operation, status) was observed 0ms
+ ✓ tests/v1/contract.test.ts > api/openapi.yaml ⇄ the running server > 4. request examples in the contract pass the server’s own gate (spec and code agree on the input) 2ms
+ ✓ tests/labs/spectral-rules.test.ts > the Spectral ruleset can fail (Ex 1) > the published contract is clean, and each Pulsely rule fires on its violation 793ms
+
+ Test Files  6 passed (6)
+      Tests  54 passed (54)
+   Start at  15:49:21
+   Duration  926ms (tests 75%, import 18%, transform 6%, worker 1%)
+

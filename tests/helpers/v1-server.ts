@@ -1,0 +1,91 @@
+/**
+ * Start a real v1 server (node:http) on an ephemeral port for HTTP-level tests.
+ * The Ch 10 collaborators (clinical store, idempotency store, clearinghouse) are
+ * returned so a test can look BEHIND the contract: "exactly one claim exists",
+ * "the clearinghouse saw one submission".
+ */
+import path from 'node:path';
+import type { AddressInfo } from 'node:net';
+import type http from 'node:http';
+import { createClearinghouse, type Clearinghouse } from '../../src/v1/clearinghouse.js';
+import { createClinicalStore, type ClinicalStore } from '../../src/v1/clinical-store.js';
+import { IdempotencyStore } from '../../src/v1/idempotency.js';
+import { createLoopLagMonitor } from '../../src/v1/loop-lag.js';
+import { createProcessPool } from '../../src/v1/offload.js';
+import { rankPanelSync } from '../../src/v1/panel.js';
+import { createCpuPool, type CpuPool } from '../../src/v1/piscina-pool.js';
+import { createV1Server, type V1ServerOptions } from '../../src/v1/server.js';
+import { analyzeBundle } from '../../src/v1/tasks.js';
+import { createStore } from '../../src/v0/store.js';
+
+export interface V1Harness {
+  base: string;
+  server: http.Server;
+  clinical: ClinicalStore;
+  idempotency: IdempotencyStore;
+  clearinghouse: Clearinghouse;
+  logs: string[];
+  close(): Promise<void>;
+}
+
+export async function startV1(overrides: Partial<V1ServerOptions> = {}): Promise<V1Harness> {
+  const clinical = overrides.clinical ?? createClinicalStore();
+  const idempotency = overrides.idempotency ?? new IdempotencyStore();
+  const clearinghouse = overrides.clearinghouse ?? createClearinghouse(5);
+  const logs: string[] = [];
+  let cpu: CpuPool | undefined;
+  const server = createV1Server({
+    store: createStore(),
+    lifecycle: { isReady: () => true },
+    chartsDir: path.resolve('data/synthetic/charts'),
+    lag: createLoopLagMonitor(10),
+    panelIterations: 1000,
+    defaultPanelMode: 'block',
+    pools: { cpu: () => (cpu ??= createCpuPool({ rankPanelSync, analyzeBundle }, { maxThreads: 1, maxQueue: 4 })), process: () => createProcessPool(rankPanelSync, 1) },
+    maxBodyBytes: 64 * 1024,
+    exportMaxRows: 10,
+    exportTimeCapMs: 1000,
+    fhirMaxBodyBytes: 1024 * 1024,
+    chartCacheEntries: 10,
+    trustedProxies: [],
+    labRoutes: false,
+    pbkdf2Iterations: 1000,
+    headersTimeoutMs: 10_000,
+    requestTimeoutMs: 30_000,
+    keepAliveTimeoutMs: 5_000,
+    maxHeaderBytes: 16 * 1024,
+    log: (line) => logs.push(line),
+    ...overrides,
+    clinical,
+    idempotency,
+    clearinghouse,
+  });
+  await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
+  const { port } = server.address() as AddressInfo; // boundary-ok: listen() on a TCP port always yields an AddressInfo
+  return {
+    base: `http://127.0.0.1:${port}`,
+    server,
+    clinical,
+    idempotency,
+    clearinghouse,
+    logs,
+    async close() {
+      server.closeAllConnections();
+      await new Promise((r) => server.close(r));
+      await cpu?.close();
+    },
+  };
+}
+
+export const SESSIONS = {
+  reyes: 'pulsely_session=sess-reyes', // care team p-1001, p-1003; rendering provider of what she schedules
+  okafor: 'pulsely_session=sess-okafor', // care team p-1002
+  nakamura: 'pulsely_session=sess-nakamura', // COVERING on p-1001, p-1003: sees Reyes's encounters, may not bill them
+} as const;
+
+export const ENCOUNTER = {
+  patientId: 'p-1001',
+  reason: 'Follow-up: BP check (home readings high)',
+  durationMinutes: 20,
+  scheduledFor: '2026-12-01T09:00:00-05:00',
+};

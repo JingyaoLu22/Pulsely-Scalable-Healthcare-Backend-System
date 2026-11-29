@@ -19,6 +19,7 @@ with an observable, distributed, cloud-ready platform.
 | `docs/chapters/` | One document per chapter: concepts, implementation, evidence, exercises |
 | `docs/adr/` | Architecture Decision Records |
 | `docs/architecture/` | Diagrams and design docs |
+| `api/openapi.yaml` | Pulsely's HTTP contract (OpenAPI 3.1, design-first, from Ch 10); `npm run lint:api` |
 | `references/` | The book's Markdown source (CC BY-NC-SA 4.0), kept apart from the code |
 
 Each completed chapter is a git tag, so any stage can be checked out on its own:

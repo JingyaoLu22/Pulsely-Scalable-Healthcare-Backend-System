@@ -12,16 +12,21 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "build": "tsc -p tsconfig.build.json",
-    "start:v1": "tsx src/v1/main.ts"
+    "start:v1": "tsx src/v1/main.ts",
+    "lint:api": "spectral lint api/openapi.yaml --fail-severity=warn"
   },
   "license": "UNLICENSED",
   "type": "module",
   "devDependencies": {
+    "@stoplight/spectral-cli": "^6.17.1",
     "@types/node": "^26.6.10",
     "@types/pg": "^8.23.1",
+    "ajv": "^8.20.0",
+    "ajv-formats": "^3.0.1",
     "tsx": "^4.23.15",
     "typescript": "^7.0.2",
-    "vitest": "^5.1.2"
+    "vitest": "^5.1.2",
+    "yaml": "^2.9.1"
   },
   "private": true,
   "engines": {

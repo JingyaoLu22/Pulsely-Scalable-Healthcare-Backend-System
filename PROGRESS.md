@@ -5,9 +5,9 @@
 
 ## Current state
 
-- **Current chapter:** Ch 10 (next)
-- **Last verified checkpoint:** `chapter-09`
-- **Pulsely stage:** **v1 with a typed perimeter** (Ch 9: zod parse gate on every edge: bodies, query params, env at boot (exit 78), FHIR payloads; `POST /encounters` + `POST /claims` with request/response DTOs and branded domain types; vitals gated; 0 unaudited `as`/`any`/`!` in src, enforced by a ratchet test) and hardened (`src/v1/`, node:http: streaming audited `/exports/encounters` from a pg cursor with row/time/concurrency caps; AsyncLocalStorage request context; bounded LRU chart cache; piscina CPU pool with zero-copy FHIR bundle hand-off; graceful-shutdown state machine per ADR-008; /panel, /patient/:id, /metrics; delegates all v0 routes to v0's createApp). v0 complete: raw `node:net` server, hand-parsed HTTP/1.1, in-memory store, three-meter stats, readiness-flip drain, TCP backpressure, TLS on the internal hop; behind an Envoy edge (TLS 1.3, h2/h3, L7 round-robin, active readiness checks, re-encryption)
+- **Current chapter:** Ch 11 (next)
+- **Last verified checkpoint:** `chapter-10`
+- **Pulsely stage:** **v1 with a published contract** (Ch 10: `api/openapi.yaml`, OpenAPI 3.1, Spectral-clean, conformance-tested against the running server; patients / encounters (ETag, 304, If-Match 412/428) / appointment slots + booking (409) / claims (`Idempotency-Key`, replay-safe); keyset pagination; ONE problem+json chokepoint (RFC 9457 registry, `X-Request-Id` = `instance`); 405 + Allow, HEAD, 406; /metrics by route template × status family; ADR-010) on top of a typed perimeter (Ch 9: zod parse gate on every edge: bodies, query params, env at boot (exit 78), FHIR payloads; `POST /encounters` + `POST /claims` with request/response DTOs and branded domain types; vitals gated; 0 unaudited `as`/`any`/`!` in src, enforced by a ratchet test) and hardened (`src/v1/`, node:http: streaming audited `/exports/encounters` from a pg cursor with row/time/concurrency caps; AsyncLocalStorage request context; bounded LRU chart cache; piscina CPU pool with zero-copy FHIR bundle hand-off; graceful-shutdown state machine per ADR-008; /panel, /patient/:id, /metrics; delegates all v0 routes to v0's createApp). v0 complete: raw `node:net` server, hand-parsed HTTP/1.1, in-memory store, three-meter stats, readiness-flip drain, TCP backpressure, TLS on the internal hop; behind an Envoy edge (TLS 1.3, h2/h3, L7 round-robin, active readiness checks, re-encryption)
 - **Lab services required right now:** Docker (Linux lab containers for OS-level experiments: `labs/ch03/Dockerfile`, `labs/ch04/Dockerfile` with JDK 25 + Node 26); **lab Postgres** (`infrastructure/lab/compose.yaml`, `127.0.0.1:5433`, seeded by `db/lab/ch08_*.sql`; the host's 5432 is the user's Postgres.app, leave it alone)
 
 ## Chapter status
@@ -24,7 +24,7 @@
 | 07 | Node Event Loop & libuv | ✅ done | `chapter-07` | 70/70 vitest (incl. black-box blast-radius); ordering 200× (top-level flip 12.5%); /healthz p50 3.6 ms → 1.5 s under /panel load; fixes: chunk 4.9 rps, worker 18.3, process 18.0; pool 4→8: p50 182→131 ms | v1 on node:http; lag metric corrected for resolution |
 | 08 | Streams, Memory, Workers, Shutdown | ✅ done | `chapter-08` | 82/82 vitest (3×); 5M-row export flat at 85–87 MB RSS for 157 s in a 512 MB container, naive OOM exit 133 (V8) / 137 (kernel); SIGTERM under 16 concurrent exports: 0 dropped, `drained N request(s) in M ms`, every export audited; Map leak +14.5 MB/3k req → LRU flat; Buffer leak in external only; transfer: loop p99 208 → 4.3 ms, chart p99 309 → 21 ms, clone trap 622 ms | ADR-008; Postgres borrowed on credit; 2 shutdown bugs found + regression-tested |
 | 09 | TypeScript & JVM Contrast | ✅ done | `chapter-09` | 113/113 vitest (3×) + typecheck proofs (`@ts-expect-error` fails if the brand is removed); audit risk surface 38 → 0; ReDoS 29-byte payload: unrelated p99 1,476 ms (naive) / 1,628 ms (length-bounded) → 5.6 ms (bound + linear regex); 10k in flight: pool-200 p50 2.6 s, platform threads 10,029 / 1.17 GB, virtual 40 threads, Node 7 | ADR-009; zod 4.6.7; book erratum `"150.00"*2` is 300 |
-| 10 | APIs as Contracts: REST | pending | | | |
+| 10 | APIs as Contracts: REST | ✅ done | `chapter-10` | 167/167 vitest (3×); contract test: routes == spec (14 ops), 76/76 (op, status) pairs observed + schema-valid; Spectral clean, all 5 custom rules proven to fire; rename drill fails the build; lost-response drill 60 → 10 claims/submissions; 50 concurrent same-key → 1 claim | ADR-010; Spectral/ajv/yaml dev-only; garbage-cookie 500 → 401 found + fixed |
 | 11 | Versioning, Pagination, Validation, Rate Limiting | pending | | | |
 | 12 | GraphQL, gRPC, Webhooks | pending | | | |
 | 13 | Express From First Principles | pending | | | |
@@ -69,10 +69,13 @@ npm run typecheck
 npm run start:v0         # Pulsely v0 on 0.0.0.0:3000 (env: PORT, HOST, PULSELY_*_TIMEOUT_MS, PULSELY_MAX_BODY_BYTES, PULSELY_QUIET=1,
                          #   PULSELY_GRACEFUL=0, PULSELY_DRAIN_TIMEOUT_MS, PULSELY_STATS_INTERVAL_MS; kill -USR2 <pid> for stats)
 npm run start:v1         # Pulsely v1 on 0.0.0.0:3100 (node:http; env list at the top of src/v1/main.ts)
+npm run lint:api         # Spectral on api/openapi.yaml (the contract, Ch 10); fails on any warning
+npx tsx labs/ch10/lost-response.ts                 # the §1 double-claim incident: naive vs Idempotency-Key
 DATABASE_URL=postgres://pulsely:devpassword@127.0.0.1:5433/pulsely npm run start:v1   # + /exports/encounters
 npm run build            # plain JS in dist/ (runs on bare node, e.g. in the Linux lab container)
 node dist/labs/tools/loadgen.js <hold|load|upload|stream> ...   # raw-socket load generator
 curl -s localhost:3000/patients/p-1001
+curl -si localhost:3100/encounters -H 'Cookie: pulsely_session=sess-reyes'     # v1 contract routes need a lab session
 ```
 
 The edge (Ch 6):
@@ -103,16 +106,20 @@ Deliberate v0 limitations, each with the chapter that resolves it:
 - `/patients/:id/chart` uses a lab session STUB (not auth) → Ch 13/14/32.
 - In-memory state diverges across instances (demonstrated in Ch 6 through the edge) → fixed in Part IV.
 - No authN/authZ/audit/tenancy → Ch 13/14, 32, 34. Vital field types unchecked → Ch 9.
-- Ad-hoc `{error}` bodies → Ch 10 (problem+json). `Transfer-Encoding: chunked` → 501 until Ch 7 (`node:http`).
+- ~~Ad-hoc `{error}` bodies~~ problem+json everywhere in Ch 10 (ADR-010). `Transfer-Encoding: chunked` → 501 until Ch 7 (`node:http`).
 - ~~Output backpressure ignored~~ fixed in Ch 5. No max-connections cap (fd limit is the cap; fd watchdog warns at 80%) → Ch 4/29.
 - v1's env is parsed at boot: unknown `PULSELY_*` names are fatal (exit 78). v0 keeps its own lenient env helpers (Part I artifact).
 - v0 bodies are buffered with `Buffer.concat` per chunk (O(n²)); kept as the Part I artifact. v1 collects chunks once and streams exports (Ch 8).
 - ~~v1's offload pools are minimal~~ piscina (bounded queue) in Ch 8; task timeouts / load shedding → Ch 30/33.
 - The Ch 6 edge still routes to v0, not v1: v1 has no TLS listener (ADR-006 requires re-encryption) → switch the edge to the Express service in Ch 13.
 - Export audit is best-effort (logged, not retried) → outbox, Ch 34. Exports > 1M rows / 25 s are refused/truncated → async jobs, Ch 26. Export concurrency cap is per process → Ch 11/21.
-- ADR-008 assumes `Idempotency-Key` on non-idempotent writes (`POST /claims` exists since Ch 9, without one) → Ch 10, semantics Ch 25.
-- Ch 9 errors are ad hoc `{ error, issues }`; wrong methods on /encounters and /claims → 404 not 405 → Ch 10 (problem+json, method semantics).
-- Encounters/claims are in memory per process; claims not yet limited to signed encounters (no lifecycle endpoints) → Ch 10/16+.
+- ~~ADR-008 assumes `Idempotency-Key`~~ `POST /claims` requires one since Ch 10. The dedup store is in memory, per process, and not transactional with the claim → Ch 25. A clearinghouse failure after submission releases the key and can double-submit on retry → outbox, Ch 26. `POST /encounters` is not keyed.
+- ~~Ad hoc errors, 404 for wrong methods~~ fixed in Ch 10 (problem+json chokepoint, 405 + Allow).
+- Encounters/claims/slots are in memory per process (Part IV); claims not yet limited to signed encounters (no status transitions) → Ch 16+.
+- Pagination cursors are unsigned base64; no offset-vs-keyset measurement yet → Ch 11. No versioning/deprecation policy yet → Ch 11.
+- v0's own routes (vitals, chart, documents, formulary) are outside `api/openapi.yaml`, and `Accept` is only negotiated on contract routes → Ch 13 (Express service).
+- `WWW-Authenticate: Cookie …` is a lab stand-in (not a registered scheme) → `Bearer`, Ch 32. Per-tenant idempotency-key quotas need tenancy → Ch 32.
+- Route metrics are a JSON counter map on /metrics, not Prometheus series → Ch 34.
 - The boundary audit is lexical: library `any` (pg rows, `piscina.run<T>`, `JSON.parse` before assignment) is invisible; typescript-eslint doesn't support TS 7 yet → revisit when it does (Ch 35 testing/quality).
 - `SIGUSR2` heap snapshots are always enabled (owner-only files, outside the repo) → gate in Ch 31/34.
 
@@ -124,6 +131,7 @@ Deliberate v0 limitations, each with the chapter that resolves it:
 | [ADR-006](docs/adr/ADR-006-edge-tls-termination-with-re-encryption.md) | Edge TLS termination with re-encryption to upstream | 6 | Accepted (implemented) |
 | [ADR-008](docs/adr/ADR-008-graceful-shutdown-and-connection-draining.md) | Graceful-shutdown & connection-draining policy | 8 | Accepted (process side implemented + validated; platform wiring Ch 36) |
 | [ADR-009](docs/adr/ADR-009-type-the-api-boundary-and-validate-at-runtime.md) | Type the API boundary, validate at runtime | 9 | Accepted (implemented; ratchet-enforced) |
+| [ADR-010](docs/adr/ADR-010-resource-model-and-error-format.md) | Resource model & error format | 10 | Accepted (implemented; conformance-tested) |
 
 ## Session log
 
@@ -141,3 +149,11 @@ Deliberate v0 limitations, each with the chapter that resolves it:
   plus a ratchet test. The audit tool had a false negative (fixed, tested,
   baseline regenerated from `git archive chapter-08`). Book erratum found:
   `"150.00" * 2` is 300, not NaN. Ex 3 measured in the ch04 container (JDK 25).
+- **2026-11-29 (Ch 10):** Resumed from `chapter-09` with uncommitted Ch 10 work
+  from the previous session (contract, registry, resources, v0 conversion) that
+  did not compile (`app.ts` still used Ch 9's `Gate`). Reviewed it against the
+  chapter, then wired the chokepoint and router and wrote the tests. The
+  conformance test found an undocumented 406 on `DELETE`; the transcript found
+  405/406 mislabelled in /metrics; a garbage session cookie was a 500 (prototype
+  lookup), now 401. Spectral rules are proven able to fail. Two unmeasured
+  numbers in the ADR draft were corrected before commit (76 pairs, not 105).

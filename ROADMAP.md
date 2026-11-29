@@ -72,7 +72,8 @@ distributed (V) → secured and operable (VI) → shipped (VII) → capstone (VI
 
 ### Ch 10: APIs as Contracts: REST, HTTP Semantics, Idempotency, Errors
 - **Book:** OpenAPI for patients/encounters/appointment-slots/claims + Spectral lint; `POST /claims` with `Idempotency-Key`; ETag / `If-None-Match` 304 / `If-Match` 412 on encounters; single `application/problem+json` error chokepoint; four diagrams; ADR "Resource model & error format".
-- **New tech:** OpenAPI, Spectral.
+- **New tech:** OpenAPI, Spectral (+ ajv/yaml, dev-only, for a spec-conformance test).
+- **Decided:** design-first `api/openapi.yaml`, held to the server by a CI conformance test; the chokepoint is hand-written for `node:http` (Express is Ch 13); 404 for "not yours" on PHI, 403 only for visible-but-not-permitted; key required on `POST /claims`, per-principal, 24 h TTL, in memory (durable in Ch 25); `428` without `If-Match`; v0's own routes join the spec with the Express service (Ch 13). ADR-010.
 
 ### Ch 11: API Evolution: Versioning, Pagination, Validation, Rate Limiting
 - **Book:** keyset pagination (HMAC-signed opaque cursor) with an offset-vs-keyset benchmark; zod validation everywhere (allow-listed sort/filter, `limit` cap, RFC 9457); in-process token bucket (tiers, cost weights, 429 + Retry-After), demonstrate the 2× leak across 2 instances; expand/contract drill `note.body`→`note.content`; **ADR-011**.

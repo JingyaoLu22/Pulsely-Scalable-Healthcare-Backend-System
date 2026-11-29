@@ -52,10 +52,15 @@ describe('cache-correctness headers (Ch 6 Ex 4)', () => {
     expect(res.headers['cache-control']).toBe('public, max-age=60, s-maxage=300');
   });
 
-  it('the chart: 401 without a session, 403 off the care team, 200 + private,no-store + Vary: Cookie', async () => {
+  it('the chart: 401 without a session, 404 off the care team (Ch 10, was 403), 200 + private,no-store + Vary: Cookie', async () => {
     const port = await start();
     expect((await fetchOnce(port, get('/patients/p-1001/chart'))).status).toBe(401);
-    expect((await fetchOnce(port, withCookie('/patients/p-1001/chart', 'sess-okafor'))).status).toBe(403);
+    // ADR-010: off the care team is answered EXACTLY like "no such patient" (existence is PHI)
+    const offTeam = await fetchOnce(port, withCookie('/patients/p-1001/chart', 'sess-okafor'));
+    const missing = await fetchOnce(port, withCookie('/patients/p-9999/chart', 'sess-okafor'));
+    expect([offTeam.status, missing.status]).toEqual([404, 404]);
+    const strip = (t: string) => ({ ...JSON.parse(t), instance: '' }); // instance is the per-request id
+    expect(strip(offTeam.text)).toEqual(strip(missing.text));
     const ok = await fetchOnce(port, withCookie('/patients/p-1001/chart', 'sess-reyes'));
     expect(ok.status).toBe(200);
     expect(ok.headers['cache-control']).toBe('private, no-store');

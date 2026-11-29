@@ -1,0 +1,19 @@
+lost-response drill: 10 logical claim submissions, clearinghouse 300 ms, client timeout 200 ms, ≤ 6 attempts
+node v26.5.0 · 2026-11-29T14:43:03.072Z
+
+── naive  POST /lab/claims/naive (no key, the Ch 9 shape)
+   client saw success:          10/10
+   claims recorded by Pulsely:  60   (intended: 10)
+   clearinghouse submissions:   60   (what the PAYER sees)
+   claims per encounter:        6 6 6 6 6 6 6 6 6 6
+   attempts, claim #1:          timeout → timeout → timeout → timeout → timeout → 201
+   attempts, claim #2:          timeout → timeout → timeout → timeout → timeout → 201
+
+── keyed  POST /claims + Idempotency-Key (Ch 10)
+   client saw success:          10/10
+   claims recorded by Pulsely:  10   (intended: 10)
+   clearinghouse submissions:   10   (what the PAYER sees)
+   claims per encounter:        1 1 1 1 1 1 1 1 1 1
+   attempts, claim #1:          timeout → 409 → 201(replay)
+   attempts, claim #2:          timeout → 409 → 201(replay)
+

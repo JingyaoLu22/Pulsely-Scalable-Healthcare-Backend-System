@@ -50,17 +50,34 @@ export function createEncounterRequest(gate: ReasonGate = 'safe') {
 }
 export type CreateEncounterRequest = z.output<ReturnType<typeof createEncounterRequest>>;
 
+/**
+ * PUT /encounters/{id}: the EDITABLE representation, replaced as a whole (Ch 10).
+ * patientId, status and the server-owned fields are not editable here, so sending
+ * them is a 422 (strict), not a silent no-op.
+ */
+export function replaceEncounterRequest(gate: ReasonGate = 'safe') {
+  return z.strictObject({
+    reason: reasonSchema(gate),
+    durationMinutes: z.number().int().min(5).max(480),
+    scheduledFor: z.iso.datetime({ offset: true }),
+    note: z.string().max(20_000),
+  });
+}
+export type ReplaceEncounterRequest = z.output<ReturnType<typeof replaceEncounterRequest>>;
+
 export interface EncounterResponse {
   id: string;
   patientId: string;
   reason: string;
   durationMinutes: number;
   scheduledFor: string;
+  note: string;
   status: Encounter['status'];
   createdAt: string;
+  updatedAt: string;
 }
 
-/** Explicit mapping: a field added to the entity (createdBy, version, …) does NOT leak by default. */
+/** Explicit mapping: a field added to the entity (createdBy, version, providerId…) does NOT leak by default. */
 export function toEncounterResponse(e: Encounter): EncounterResponse {
   return {
     id: e.id,
@@ -68,7 +85,9 @@ export function toEncounterResponse(e: Encounter): EncounterResponse {
     reason: e.reason,
     durationMinutes: e.durationMinutes,
     scheduledFor: e.scheduledFor.toISOString(),
+    note: e.note,
     status: e.status,
     createdAt: e.createdAt.toISOString(),
+    updatedAt: e.updatedAt.toISOString(),
   };
 }

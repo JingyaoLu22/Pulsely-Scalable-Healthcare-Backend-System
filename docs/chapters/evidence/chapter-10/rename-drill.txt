@@ -1,0 +1,4 @@
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 2 ⎯⎯⎯⎯⎯⎯⎯
+Error: POST /encounters → 201 body: data must have required property 'patientId', data must NOT have additional properties
+AssertionError: expected [ 'GET /encounters 200', …(66) ] to deeply equal []
+      Tests  2 failed | 2 passed (4)

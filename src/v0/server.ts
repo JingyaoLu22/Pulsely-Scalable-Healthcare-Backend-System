@@ -20,9 +20,14 @@
 import net from 'node:net';
 import { errorStack } from '../lib/errors.js';
 import tls from 'node:tls';
-import { HttpError, isHeadComplete, json, serializeResponse, tryParseRequest, type ParserLimits } from './http1.js';
+import { randomUUID } from 'node:crypto';
+import { problemTypeForStatus } from '../lib/problem.js';
+import { HttpError, isHeadComplete, problemResponse, serializeResponse, tryParseRequest, type ParserLimits } from './http1.js';
 import type { Handler } from './app.js';
 import { resolveClient } from './forwarded.js';
+
+/** A correlation id we accept from upstream: short, and safe to echo into headers and logs. */
+const REQUEST_ID = /^[A-Za-z0-9._-]{1,64}$/;
 
 export interface ServerOptions extends ParserLimits {
   headersTimeoutMs: number;
@@ -203,7 +208,7 @@ function handleConnection(
   const failAndClose = (status: number, message: string) => {
     if (closing) return;
     options.log(`[reject] ${peer} ${status} ${message}`);
-    hangUp(serializeResponse(json(status, { error: message }), { keepAlive: false }), true);
+    hangUp(serializeResponse(problemResponse(problemTypeForStatus(status), message), { keepAlive: false }), true);
   };
 
   /** Re-evaluate which timers should be running for the current state. */
@@ -256,13 +261,19 @@ function handleConnection(
       const { request } = frame;
       // Who really asked, and over which scheme? Trust X-Forwarded-* only from our proxies.
       const client = resolveClient(socket.remoteAddress, request.headers, isTls, options.trustedProxies);
+      // Correlation id (Ch 10): adopt a well-formed one from upstream (Envoy sets
+      // x-request-id at the edge), else mint one. Echoed on every response and used
+      // as the `instance` of any problem document, so a screenshot names the log line.
+      const inbound = request.headers['x-request-id'] ?? '';
+      const requestId = REQUEST_ID.test(inbound) ? inbound : randomUUID();
       let response;
       try {
-        response = app(request, { clientIp: client.clientIp, protocol: client.protocol });
+        response = app(request, { clientIp: client.clientIp, protocol: client.protocol, requestId });
       } catch (err) {
-        options.log(`[error]  ${peer} handler threw: ${errorStack(err)}`);
-        response = json(500, { error: 'internal error' });
+        options.log(`[error]  ${peer} ${requestId} handler threw: ${errorStack(err)}`); // details to the LOG…
+        response = problemResponse('internal', 'An unexpected error occurred.', { instance: requestId }); // …never to the client
       }
+      response = { ...response, headers: { ...response.headers, 'X-Request-Id': requestId } };
       options.log(
         `[req]    ${peer} ${request.method} ${request.target} → ${response.status} client=${client.clientIp} proto=${client.protocol}`,
       );

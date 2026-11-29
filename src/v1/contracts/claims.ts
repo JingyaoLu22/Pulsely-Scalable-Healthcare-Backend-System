@@ -52,6 +52,7 @@ export interface ClaimResponse {
   chargeAmountCents: number;
   totalCents: number;
   status: Claim['status'];
+  clearinghouseRef: string;
   createdAt: string;
 }
 
@@ -64,6 +65,7 @@ export function toClaimResponse(c: Claim): ClaimResponse {
     chargeAmountCents: c.chargeAmountCents,
     totalCents: c.totalCents,
     status: c.status,
+    clearinghouseRef: c.clearinghouseRef,
     createdAt: c.createdAt.toISOString(),
   };
 }

@@ -93,7 +93,7 @@ describe('Pulsely v0 over a real socket', () => {
     // gate (until Ch 9 they were silently dropped), and the rejection names them.
     await c.write(post('/patients/p-1002/vitals', '{"type":"spo2","value":97,"unit":"%","recordedAt":"1999-01-01","id":"evil"}'));
     const rejected = await c.readResponse();
-    expect(rejected.status).toBe(400);
+    expect(rejected.status).toBe(422); // Ch 10: well-formed JSON that fails the schema (was 400)
     const issue = JSON.parse(rejected.text).issues[0];
     expect(issue.code).toBe('unrecognized_keys');
     expect(issue.message).toMatch(/recordedAt/);

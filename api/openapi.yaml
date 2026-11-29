@@ -1,0 +1,758 @@
+openapi: 3.1.0
+# Pulsely's HTTP contract (Ch 10). DESIGN-FIRST: this file is the source of truth for the
+# URI shapes, methods, request/response schemas, status codes, meaningful headers and error
+# types. The server is checked against it (tests/v1/contract.test.ts) and it is linted with
+# Spectral (`npm run lint:api`, ruleset .spectral.yaml). All data is synthetic.
+info:
+  title: Pulsely API
+  version: 1.0.0
+  summary: Connected-care platform (synthetic, learning project)
+  description: |
+    Resource-oriented HTTP API (Richardson L2). Status codes follow the policy table in
+    ADR-010; every error is an RFC 9457 `application/problem+json` document whose `type` is a
+    stable URI under https://errors.pulsely.health/. Every response carries `X-Request-Id`, which
+    is also the `instance` of any problem document. Unsafe claim submission requires an
+    `Idempotency-Key`. Encounters carry an `ETag`; reads honour `If-None-Match` (304) and
+    `PUT` requires `If-Match` (412 on a stale version, 428 if absent).
+
+    Applies to every operation and so is not repeated on each: `HEAD` is supported wherever
+    `GET` is (same headers, no body); a known path with an unsupported method is `405` with an
+    `Allow` header; an unexpected server failure is a generic `500` problem document whose only
+    useful content is `instance` (details are in the server logs under that id).
+  contact:
+    name: Pulsely (learning project)
+    url: https://pulsely.example
+    email: api@pulsely.example
+  license:
+    name: CC BY-NC-SA 4.0 (book material); code for learning
+    url: https://creativecommons.org/licenses/by-nc-sa/4.0/
+servers:
+  - url: http://localhost:3100
+    description: Pulsely v1 (node:http), local
+security:
+  - labSession: []
+tags:
+  - name: appointment-slots
+    description: Provider availability and bookings
+  - name: claims
+    description: Claims submitted to the (stub) clearinghouse
+  - name: encounters
+    description: Visits and their clinical note (PHI)
+  - name: patients
+    description: Synthetic patients (PHI; visible to their care team only)
+
+paths:
+  /patients:
+    get:
+      tags: [patients]
+      operationId: listPatients
+      summary: List the patients on the caller's care team
+      description: Keyset-paginated by id. Only patients on the caller's care team appear.
+      parameters:
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: One page of patients
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/XRequestId' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PatientPage' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '406': { $ref: '#/components/responses/NotAcceptable' }
+  /patients/{patientId}:
+    parameters:
+      - $ref: '#/components/parameters/PatientId'
+    get:
+      tags: [patients]
+      operationId: getPatient
+      summary: Read one patient
+      description: 404 both when the patient does not exist and when the caller is not on its care team (existence is PHI; ADR-010).
+      responses:
+        '200':
+          description: The patient
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/XRequestId' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Patient' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '406': { $ref: '#/components/responses/NotAcceptable' }
+
+  /encounters:
+    get:
+      tags: [encounters]
+      operationId: listEncounters
+      summary: List encounters visible to the caller
+      description: Encounters of patients on the caller's care team, oldest first, keyset-paginated.
+      parameters:
+        - name: patientId
+          in: query
+          required: false
+          description: Only this patient's encounters
+          schema: { $ref: '#/components/schemas/PatientId' }
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: One page of encounters
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/XRequestId' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/EncounterPage' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '406': { $ref: '#/components/responses/NotAcceptable' }
+    post:
+      tags: [encounters]
+      operationId: createEncounter
+      summary: Schedule an encounter
+      description: Creates an encounter in status `scheduled` for a patient on the caller's care team. A patient you may not see is reported exactly like an unknown one (422).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CreateEncounter' }
+            example:
+              patientId: p-1001
+              reason: 'Follow-up: BP check, home readings high'
+              durationMinutes: 20
+              scheduledFor: '2026-12-01T09:00:00-05:00'
+      responses:
+        '201':
+          description: Created
+          headers:
+            Location: { $ref: '#/components/headers/Location' }
+            ETag: { $ref: '#/components/headers/ETag' }
+            X-Request-Id: { $ref: '#/components/headers/XRequestId' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Encounter' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '406': { $ref: '#/components/responses/NotAcceptable' }
+        '413': { $ref: '#/components/responses/PayloadTooLarge' }
+        '415': { $ref: '#/components/responses/UnsupportedMediaType' }
+        '422': { $ref: '#/components/responses/Validation' }
+  /encounters/{encounterId}:
+    parameters:
+      - $ref: '#/components/parameters/EncounterId'
+    get:
+      tags: [encounters]
+      operationId: getEncounter
+      summary: Read one encounter (conditional)
+      description: 'Returns the encounter with a strong ETag. With If-None-Match equal to the current ETag, answers 304 with no body. PHI, so `Cache-Control: no-store` (the ETag serves app-level revalidation and If-Match).'
+      parameters:
+        - $ref: '#/components/parameters/IfNoneMatch'
+      responses:
+        '200':
+          description: The encounter
+          headers:
+            ETag: { $ref: '#/components/headers/ETag' }
+            X-Request-Id: { $ref: '#/components/headers/XRequestId' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Encounter' }
+        '304':
+          description: Not modified (the caller's copy, identified by If-None-Match, is current)
+          headers:
+            ETag: { $ref: '#/components/headers/ETag' }
+            X-Request-Id: { $ref: '#/components/headers/XRequestId' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '406': { $ref: '#/components/responses/NotAcceptable' }
+    put:
+      tags: [encounters]
+      operationId: replaceEncounter
+      summary: Replace an encounter's editable fields (optimistic concurrency)
+      description: Full replacement of the editable representation. Requires `If-Match` with the ETag the caller read.
+      parameters:
+        - $ref: '#/components/parameters/IfMatch'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ReplaceEncounter' }
+            example:
+              reason: 'Follow-up: BP check, home readings high'
+              durationMinutes: 30
+              scheduledFor: '2026-12-01T09:00:00-05:00'
+              note: 'BP 148/92 today. Increase lisinopril; recheck in 2 weeks.'
+      responses:
+        '200':
+          description: Replaced; the new version's ETag is returned
+          headers:
+            ETag: { $ref: '#/components/headers/ETag' }
+            X-Request-Id: { $ref: '#/components/headers/XRequestId' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Encounter' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '406': { $ref: '#/components/responses/NotAcceptable' }
+        '412': { $ref: '#/components/responses/PreconditionFailed' }
+        '413': { $ref: '#/components/responses/PayloadTooLarge' }
+        '415': { $ref: '#/components/responses/UnsupportedMediaType' }
+        '422': { $ref: '#/components/responses/Validation' }
+        '428': { $ref: '#/components/responses/PreconditionRequired' }
+
+  /appointment-slots:
+    get:
+      tags: [appointment-slots]
+      operationId: listSlots
+      summary: Provider availability (no PHI)
+      description: Public availability, briefly cacheable at shared caches. Says only whether a slot is free, never who booked it.
+      security: []
+      parameters:
+        - name: providerId
+          in: query
+          required: false
+          description: Only this provider's slots
+          schema: { $ref: '#/components/schemas/ProviderId' }
+        - name: available
+          in: query
+          required: false
+          description: true = only free slots, false = only booked ones
+          schema: { type: string, enum: ['true', 'false'] }
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: One page of slots. Public and briefly cacheable (no PHI in this representation).
+          headers:
+            Cache-Control: { $ref: '#/components/headers/CacheControl' }
+            X-Request-Id: { $ref: '#/components/headers/XRequestId' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SlotPage' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '406': { $ref: '#/components/responses/NotAcceptable' }
+  /appointment-slots/{slotId}:
+    parameters:
+      - $ref: '#/components/parameters/SlotId'
+    get:
+      tags: [appointment-slots]
+      operationId: getSlot
+      summary: Read one slot
+      description: One slot's public representation (no PHI).
+      security: []
+      responses:
+        '200':
+          description: The slot
+          headers:
+            Cache-Control: { $ref: '#/components/headers/CacheControl' }
+            X-Request-Id: { $ref: '#/components/headers/XRequestId' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Slot' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '406': { $ref: '#/components/responses/NotAcceptable' }
+  /appointment-slots/{slotId}/booking:
+    parameters:
+      - $ref: '#/components/parameters/SlotId'
+    get:
+      tags: [appointment-slots]
+      operationId: getBooking
+      summary: Who is booked into this slot (PHI)
+      description: The booking, for staff on the booked patient's care team. Not booked, or not visible to you, is 404.
+      responses:
+        '200':
+          description: The booking
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/XRequestId' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Booking' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '406': { $ref: '#/components/responses/NotAcceptable' }
+    put:
+      tags: [appointment-slots]
+      operationId: bookSlot
+      summary: Book the slot for a patient (idempotent)
+      description: |
+        PUT is idempotent: booking the same patient again returns 200 and changes nothing.
+        A slot already booked for a DIFFERENT patient is a 409 slot-unavailable.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/BookSlot' }
+            example: { patientId: p-1001 }
+      responses:
+        '200':
+          description: Already booked for this patient (no change)
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/XRequestId' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Booking' }
+        '201':
+          description: Booked
+          headers:
+            Location: { $ref: '#/components/headers/Location' }
+            X-Request-Id: { $ref: '#/components/headers/XRequestId' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Booking' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '406': { $ref: '#/components/responses/NotAcceptable' }
+        '409': { $ref: '#/components/responses/SlotUnavailable' }
+        '413': { $ref: '#/components/responses/PayloadTooLarge' }
+        '415': { $ref: '#/components/responses/UnsupportedMediaType' }
+        '422': { $ref: '#/components/responses/Validation' }
+    delete:
+      tags: [appointment-slots]
+      operationId: cancelBooking
+      summary: Cancel the booking (idempotent)
+      description: Frees the slot. Cancelling a slot that is not booked is 404; the resulting state is the same either way (idempotent).
+      responses:
+        '204':
+          description: Cancelled
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/XRequestId' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /claims:
+    get:
+      tags: [claims]
+      operationId: listClaims
+      summary: List claims for an encounter
+      description: Claims for one encounter the caller may see, oldest first, keyset-paginated.
+      parameters:
+        - name: encounterId
+          in: query
+          required: true
+          description: The encounter whose claims to list
+          schema: { $ref: '#/components/schemas/EncounterId' }
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: One page of claims
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/XRequestId' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ClaimPage' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '406': { $ref: '#/components/responses/NotAcceptable' }
+    post:
+      tags: [claims]
+      operationId: submitClaim
+      summary: Submit a claim (replay-safe with Idempotency-Key)
+      description: |
+        The key is scoped to the caller. Same key + same body: the stored response is replayed
+        (`Idempotent-Replayed: true`) and nothing is resubmitted. Same key while the first request
+        is still running: 409. Same key + different body: 422. Missing key: 400.
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CreateClaim' }
+            example:
+              encounterId: 3f1c2a8e-9b7d-4c1e-8f2a-1b2c3d4e5f60
+              cptCode: '99213'
+              units: 1
+              chargeAmountCents: 15000
+      responses:
+        '201':
+          description: Submitted (or the replay of the first submission with this key)
+          headers:
+            Location: { $ref: '#/components/headers/Location' }
+            Idempotent-Replayed: { $ref: '#/components/headers/IdempotentReplayed' }
+            X-Request-Id: { $ref: '#/components/headers/XRequestId' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Claim' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '406': { $ref: '#/components/responses/NotAcceptable' }
+        '409': { $ref: '#/components/responses/IdempotencyInFlight' }
+        '413': { $ref: '#/components/responses/PayloadTooLarge' }
+        '415': { $ref: '#/components/responses/UnsupportedMediaType' }
+        '422': { $ref: '#/components/responses/Validation' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+  /claims/{claimId}:
+    parameters:
+      - $ref: '#/components/parameters/ClaimId'
+    get:
+      tags: [claims]
+      operationId: getClaim
+      summary: Read one claim
+      description: One claim, for staff on the patient's care team; otherwise 404.
+      responses:
+        '200':
+          description: The claim
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/XRequestId' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Claim' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '406': { $ref: '#/components/responses/NotAcceptable' }
+
+components:
+  securitySchemes:
+    labSession:
+      type: apiKey
+      in: cookie
+      name: pulsely_session
+      description: Lab session STUB (synthetic clinicians). Replaced by OIDC bearer tokens in Ch 32.
+
+  parameters:
+    PatientId:
+      name: patientId
+      in: path
+      required: true
+      description: Patient id
+      schema: { $ref: '#/components/schemas/PatientId' }
+    EncounterId:
+      name: encounterId
+      in: path
+      required: true
+      description: Encounter id
+      schema: { $ref: '#/components/schemas/EncounterId' }
+    SlotId:
+      name: slotId
+      in: path
+      required: true
+      description: Slot id
+      schema: { $ref: '#/components/schemas/SlotId' }
+    ClaimId:
+      name: claimId
+      in: path
+      required: true
+      description: Claim id
+      schema: { type: string, format: uuid }
+    Limit:
+      name: limit
+      in: query
+      required: false
+      description: Page size (1-100, default 20)
+      schema: { type: integer, minimum: 1, maximum: 100, default: 20 }
+    Cursor:
+      name: cursor
+      in: query
+      required: false
+      description: Opaque cursor from a previous page's `nextCursor`
+      schema: { type: string, maxLength: 200 }
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      description: Client-generated unique key (a UUID is recommended), scoped to the caller, kept 24 h
+      schema: { type: string, minLength: 8, maxLength: 255, pattern: '^[\x21-\x7E]+$' }
+    IfMatch:
+      name: If-Match
+      in: header
+      required: true
+      description: The ETag the caller last read (strong comparison), or `*`
+      schema: { type: string, maxLength: 200 }
+    IfNoneMatch:
+      name: If-None-Match
+      in: header
+      required: false
+      description: ETag(s) of the caller's cached copy
+      schema: { type: string, maxLength: 1000 }
+
+  headers:
+    Location:
+      description: URI of the created resource
+      required: true
+      schema: { type: string, pattern: '^/' }
+    ETag:
+      description: Strong validator of the representation (the resource version)
+      required: true
+      schema: { type: string, pattern: '^"v[0-9]+"$' }
+    XRequestId:
+      description: Correlation id (also the `instance` of any problem document)
+      required: true
+      schema: { type: string, minLength: 1, maxLength: 64 }
+    IdempotentReplayed:
+      description: '`true` when the response is a replay of a stored response (absent otherwise)'
+      schema: { type: string, enum: ['true'] }
+    CacheControl:
+      description: Caching policy
+      required: true
+      schema: { type: string }
+    RetryAfter:
+      description: Seconds to wait before retrying
+      required: true
+      schema: { type: string, pattern: '^[0-9]+$' }
+
+  schemas:
+    PatientId: { type: string, pattern: '^p-[0-9]{4}$', examples: [p-1001] }
+    ProviderId: { type: string, pattern: '^c-[a-z]{1,32}$', examples: [c-reyes] }
+    EncounterId: { type: string, format: uuid }
+    SlotId: { type: string, pattern: '^slot-[0-9]{4}$', examples: [slot-0001] }
+    NextCursor:
+      description: Pass as `cursor` to get the next page; null on the last page
+      oneOf:
+        - { type: string }
+        - { type: 'null' }
+
+    Patient:
+      type: object
+      additionalProperties: false
+      required: [id, mrn, name, birthDate]
+      properties:
+        id: { $ref: '#/components/schemas/PatientId' }
+        mrn: { type: string }
+        name: { type: string }
+        birthDate: { type: string, format: date }
+    PatientPage:
+      type: object
+      additionalProperties: false
+      required: [items, nextCursor]
+      properties:
+        items: { type: array, items: { $ref: '#/components/schemas/Patient' } }
+        nextCursor: { $ref: '#/components/schemas/NextCursor' }
+
+    CreateEncounter:
+      type: object
+      additionalProperties: false
+      required: [patientId, reason, durationMinutes, scheduledFor]
+      properties:
+        patientId: { $ref: '#/components/schemas/PatientId' }
+        reason: { type: string, minLength: 1, maxLength: 500 }
+        durationMinutes: { type: integer, minimum: 5, maximum: 480 }
+        scheduledFor: { type: string, format: date-time }
+    ReplaceEncounter:
+      type: object
+      additionalProperties: false
+      required: [reason, durationMinutes, scheduledFor, note]
+      properties:
+        reason: { type: string, minLength: 1, maxLength: 500 }
+        durationMinutes: { type: integer, minimum: 5, maximum: 480 }
+        scheduledFor: { type: string, format: date-time }
+        note: { type: string, maxLength: 20000 }
+    Encounter:
+      type: object
+      additionalProperties: false
+      required: [id, patientId, reason, durationMinutes, scheduledFor, note, status, createdAt, updatedAt]
+      properties:
+        id: { $ref: '#/components/schemas/EncounterId' }
+        patientId: { $ref: '#/components/schemas/PatientId' }
+        reason: { type: string }
+        durationMinutes: { type: integer }
+        scheduledFor: { type: string, format: date-time }
+        note: { type: string }
+        status: { type: string, enum: [scheduled, arrived, in-progress, signed, billed] }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+    EncounterPage:
+      type: object
+      additionalProperties: false
+      required: [items, nextCursor]
+      properties:
+        items: { type: array, items: { $ref: '#/components/schemas/Encounter' } }
+        nextCursor: { $ref: '#/components/schemas/NextCursor' }
+
+    Slot:
+      type: object
+      additionalProperties: false
+      required: [id, providerId, start, durationMinutes, available]
+      properties:
+        id: { $ref: '#/components/schemas/SlotId' }
+        providerId: { $ref: '#/components/schemas/ProviderId' }
+        start: { type: string, format: date-time }
+        durationMinutes: { type: integer }
+        available: { type: boolean }
+    SlotPage:
+      type: object
+      additionalProperties: false
+      required: [items, nextCursor]
+      properties:
+        items: { type: array, items: { $ref: '#/components/schemas/Slot' } }
+        nextCursor: { $ref: '#/components/schemas/NextCursor' }
+    BookSlot:
+      type: object
+      additionalProperties: false
+      required: [patientId]
+      properties:
+        patientId: { $ref: '#/components/schemas/PatientId' }
+    Booking:
+      type: object
+      additionalProperties: false
+      required: [slotId, patientId, bookedAt]
+      properties:
+        slotId: { $ref: '#/components/schemas/SlotId' }
+        patientId: { $ref: '#/components/schemas/PatientId' }
+        bookedAt: { type: string, format: date-time }
+
+    CreateClaim:
+      type: object
+      additionalProperties: false
+      required: [encounterId, cptCode, units, chargeAmountCents]
+      properties:
+        encounterId: { $ref: '#/components/schemas/EncounterId' }
+        cptCode: { type: string, pattern: '^[0-9]{4}[0-9A-Z]$' }
+        units:
+          description: Integer, or a string of 1-3 decimal digits
+          oneOf:
+            - { type: integer, minimum: 1, maximum: 999 }
+            - { type: string, pattern: '^[0-9]{1,3}$' }
+        chargeAmountCents:
+          description: Integer cents per unit. Never a string (money is not coerced).
+          type: integer
+          minimum: 1
+          maximum: 10000000
+    Claim:
+      type: object
+      additionalProperties: false
+      required: [id, encounterId, cptCode, units, chargeAmountCents, totalCents, status, clearinghouseRef, createdAt]
+      properties:
+        id: { type: string, format: uuid }
+        encounterId: { $ref: '#/components/schemas/EncounterId' }
+        cptCode: { type: string }
+        units: { type: integer }
+        chargeAmountCents: { type: integer }
+        totalCents: { type: integer }
+        status: { type: string, enum: [submitted] }
+        clearinghouseRef: { type: string }
+        createdAt: { type: string, format: date-time }
+    ClaimPage:
+      type: object
+      additionalProperties: false
+      required: [items, nextCursor]
+      properties:
+        items: { type: array, items: { $ref: '#/components/schemas/Claim' } }
+        nextCursor: { $ref: '#/components/schemas/NextCursor' }
+
+    Problem:
+      description: RFC 9457 problem details. `type` is a stable URI from the Pulsely registry.
+      type: object
+      required: [type, title, status, detail]
+      properties:
+        type: { type: string, format: uri, pattern: '^https://errors\.pulsely\.health/[a-z-]+$' }
+        title: { type: string }
+        status: { type: integer, minimum: 400, maximum: 599 }
+        detail: { type: string }
+        instance: { type: string }
+    ValidationProblem:
+      allOf:
+        - $ref: '#/components/schemas/Problem'
+        - type: object
+          required: [issues]
+          properties:
+            issues:
+              type: array
+              items:
+                type: object
+                additionalProperties: false
+                required: [path, code, message]
+                properties:
+                  path: { type: string }
+                  code: { type: string }
+                  message: { type: string }
+
+  responses:
+    BadRequest:
+      description: Malformed syntax (unparseable JSON, bad query parameter, missing Idempotency-Key)
+      headers:
+        X-Request-Id: { $ref: '#/components/headers/XRequestId' }
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+    Unauthorized:
+      description: No (valid) session
+      headers:
+        X-Request-Id: { $ref: '#/components/headers/XRequestId' }
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+    Forbidden:
+      description: Authenticated, the resource is visible to you, but this action is not allowed
+      headers:
+        X-Request-Id: { $ref: '#/components/headers/XRequestId' }
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+    NotFound:
+      description: No such resource, or one you may not see (indistinguishable on purpose)
+      headers:
+        X-Request-Id: { $ref: '#/components/headers/XRequestId' }
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+    NotAcceptable:
+      description: The Accept header excludes application/json
+      headers:
+        X-Request-Id: { $ref: '#/components/headers/XRequestId' }
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+    SlotUnavailable:
+      description: The slot is already booked for another patient
+      headers:
+        X-Request-Id: { $ref: '#/components/headers/XRequestId' }
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+    IdempotencyInFlight:
+      description: A request with this Idempotency-Key is still being processed; retry shortly
+      headers:
+        Retry-After: { $ref: '#/components/headers/RetryAfter' }
+        X-Request-Id: { $ref: '#/components/headers/XRequestId' }
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+    PreconditionFailed:
+      description: If-Match does not match the current version (someone changed it after you read it)
+      headers:
+        ETag: { $ref: '#/components/headers/ETag' }
+        X-Request-Id: { $ref: '#/components/headers/XRequestId' }
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+    PreconditionRequired:
+      description: This write requires If-Match
+      headers:
+        X-Request-Id: { $ref: '#/components/headers/XRequestId' }
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+    PayloadTooLarge:
+      description: The body exceeds the size cap
+      headers:
+        X-Request-Id: { $ref: '#/components/headers/XRequestId' }
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+    UnsupportedMediaType:
+      description: The body is not application/json
+      headers:
+        X-Request-Id: { $ref: '#/components/headers/XRequestId' }
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+    Validation:
+      description: Well-formed, but semantically invalid (field-level issues), including a reused Idempotency-Key with a different body
+      headers:
+        X-Request-Id: { $ref: '#/components/headers/XRequestId' }
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/ValidationProblem' }
+    TooManyRequests:
+      description: Per-caller idempotency-key quota exhausted
+      headers:
+        Retry-After: { $ref: '#/components/headers/RetryAfter' }
+        X-Request-Id: { $ref: '#/components/headers/XRequestId' }
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }

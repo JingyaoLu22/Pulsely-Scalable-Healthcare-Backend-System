@@ -32,6 +32,8 @@ export type Vital = VitalReading & {
 
 export interface Store {
   getPatient(id: string): Patient | undefined;
+  /** All patients, sorted by id (Ch 10: the keyset order for pagination). */
+  listPatients(): Patient[];
   listVitals(patientId: string): Vital[];
   /** Takes only a parsed reading: the type is the gate's output. */
   addVital(patientId: string, reading: VitalReading): Vital;
@@ -50,6 +52,7 @@ export function createStore(now: () => Date = () => new Date()): Store {
 
   return {
     getPatient: (id) => patients.get(id),
+    listPatients: () => [...patients.values()].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)),
     listVitals: (patientId) => [...(vitals.get(patientId) ?? [])],
     addVital(patientId, reading) {
       const vital: Vital = { ...reading, id: `v-${nextVital++}`, patientId, recordedAt: now().toISOString() };

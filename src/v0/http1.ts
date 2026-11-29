@@ -17,6 +17,7 @@
  *    body over the cap → 413, without waiting for the body bytes.
  */
 
+import { PROBLEM_CONTENT_TYPE, problemDocument, type ProblemType } from '../lib/problem.js';
 export const CRLF = '\r\n';
 const CRLFCRLF = Buffer.from('\r\n\r\n');
 
@@ -260,6 +261,24 @@ const SERIALIZER_OWNED = new Set(['content-length', 'connection', 'date', 'trans
 
 export function reasonPhrase(status: number): string {
   return REASONS[status] ?? 'Unknown';
+}
+
+/**
+ * An RFC 9457 problem response (Ch 10): the ONLY way a v0 handler reports an error.
+ * Built from the shared registry in src/lib/problem.ts, so v0 and v1 speak one error shape.
+ */
+export function problemResponse(
+  type: ProblemType,
+  detail: string,
+  opts: { instance?: string | undefined; extensions?: Record<string, unknown>; headers?: Record<string, string> } = {},
+): HttpResponse {
+  const doc = problemDocument(type, detail, opts.instance, opts.extensions);
+  return {
+    status: doc.status,
+    // no-store by default: an error answers ONE caller's request and must not be replayed from a shared cache
+    headers: { 'Content-Type': PROBLEM_CONTENT_TYPE, 'Cache-Control': 'no-store', ...opts.headers },
+    body: Buffer.from(JSON.stringify(doc), 'utf8'),
+  };
 }
 
 /** Build a JSON response. The body is encoded to a Buffer HERE, so its length is a byte count. */
