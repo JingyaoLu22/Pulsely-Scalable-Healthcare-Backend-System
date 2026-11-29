@@ -76,6 +76,18 @@ export const EnvSchema = z.object({
   PULSELY_CURSOR_SECRET: z.string().min(32, 'must be at least 32 characters').optional(),
   // Ch 11: 0 disables rate limiting (a lab switch, e.g. for Ch 4-style load tests). Default on.
   PULSELY_RATE_LIMIT: z.enum(['0', '1']).default('1').transform((v) => v === '1'),
+  // Ch 12: the orders service (gRPC), e.g. 127.0.0.1:50051. Absent: the worklist reports lab orders unavailable.
+  PULSELY_ORDERS_ADDR: z.string().regex(/^[\w.-]+:\d{1,5}$/, 'must be host:port').optional(),
+  // Ch 12: every request's absolute deadline = arrival + this; downstream calls get what is left.
+  PULSELY_REQUEST_BUDGET_MS: int(2_000).pipe(z.number().min(50).max(60_000)),
+  // Ch 12: production = registered (persisted) GraphQL operations only, no introspection.
+  PULSELY_GRAPHQL_MODE: z.enum(['production', 'development']).default('production'),
+  PULSELY_LAB_GRAPHQL_LOADERS: z.enum(['request', 'none', 'singleton']).default('request'),
+  // Ch 12: the clearinghouse webhook's HMAC secrets (never committed). Absent: the route answers 503.
+  PULSELY_CLEARINGHOUSE_WEBHOOK_SECRET: z.string().min(32, 'must be at least 32 characters').optional(),
+  PULSELY_CLEARINGHOUSE_WEBHOOK_SECRET_PREVIOUS: z.string().min(32, 'must be at least 32 characters').optional(),
+  // Ch 12: seed the synthetic rounding worklist (encounters that review lab orders). Default on.
+  PULSELY_SEED_WORKLIST: z.enum(['0', '1']).default('1').transform((v) => v === '1'),
   UV_THREADPOOL_SIZE: int(4).pipe(z.number().min(1).max(1024)),
 });
 export type Config = z.output<typeof EnvSchema>;

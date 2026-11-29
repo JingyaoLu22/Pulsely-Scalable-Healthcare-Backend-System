@@ -1,0 +1,43 @@
+
+ RUN  v5.1.2 /Users/<user>/code/Pulsely
+
+ ✓ tests/v1/ch12-grpc.test.ts > the contract is the IDL, both ends generated from it > src/generated is exactly what `npm run gen:proto` produces from proto/ (no hand edits, no drift) 79ms
+ ✓ tests/v1/ch12-grpc.test.ts > GetOrder / BatchGetOrders over the wire > a resulted lab carries value + reference; an unresulted one has NO valueNum key at all (presence, not 0) 12ms
+ ✓ tests/v1/ch12-graphql.test.ts > Ex 1: N+1, counted, then batched > naive resolvers: 20 encounters cost 21 DB queries + 20 RPCs; request-scoped DataLoaders: 2 + 1, same data 56ms
+ ✓ tests/v1/ch12-graphql.test.ts > Ex 1: N+1, counted, then batched > the lab result crosses the wire with PRESENCE: resulted labs carry a value and flag, unresulted ones no result (not 0) 9ms
+ ✓ tests/v1/ch12-graphql.test.ts > Ex 1: N+1, counted, then batched > a MODULE-SINGLETON loader leaks one clinician’s patient to another (the HIPAA breach); request-scoped does not 10ms
+ ✓ tests/v1/ch12-graphql.test.ts > Ex 2: bounding the query > production: a free-form query is refused; a registered hash runs; an unknown hash is refused 6ms
+ ✓ tests/v1/ch12-graphql.test.ts > Ex 2: bounding the query > a hostile deeply nested query (the Patient ↔ Encounter cycle) is rejected before any resolver runs 1ms
+ ✓ tests/v1/ch12-grpc.test.ts > GetOrder / BatchGetOrders over the wire > NOT_FOUND → null; a malformed id → INVALID_ARGUMENT; one batch call returns every known id 5ms
+ ✓ tests/v1/ch12-graphql.test.ts > Ex 2: bounding the query > alias amplification is priced per alias and refused 1ms
+ ✓ tests/v1/ch12-graphql.test.ts > Ex 2: bounding the query > introspection: allowed in development, a validation error in production 1ms
+ ✓ tests/v1/ch12-graphql.test.ts > Ex 2: bounding the query > the cost is reported, and RoundingWorklist (first: 20) measures depth 4 / complexity 361 / 8 tokens 3ms
+ ✓ tests/v1/ch12-graphql.test.ts > Ex 2: bounding the query > rate limiting charges the complexity (Ch 11 cost = work): a 10-token budget pays for one worklist, not two 6ms
+ ✓ tests/v1/ch12-webhook.test.ts > the two required tests (Ex 4) > a REPLAYED captured valid payload reconciles the claim EXACTLY ONCE 178ms
+ ✓ tests/v1/ch12-webhook.test.ts > the two required tests (Ex 4) > ONE tampered byte → 401, and nothing changes 13ms
+ ✓ tests/v1/ch12-webhook.test.ts > identity, integrity, freshness: checked in that order, before any parsing > missing, malformed, forged (wrong secret) → 401; a forged event never reaches the ledger 16ms
+ ✓ tests/v1/ch12-webhook.test.ts > identity, integrity, freshness: checked in that order, before any parsing > freshness: a VALID signature over an old (or far-future) timestamp is refused (400): a captured message can’t be replayed later 16ms
+ ✓ tests/v1/ch12-webhook.test.ts > identity, integrity, freshness: checked in that order, before any parsing > rotation: an event signed with the PREVIOUS secret is accepted during the overlap (and counted) 12ms
+ ✓ tests/v1/ch12-webhook.test.ts > identity, integrity, freshness: checked in that order, before any parsing > the signature is over the RAW bytes: re-serialising the parsed JSON changes them (and would break verification) 0ms
+ ✓ tests/v1/ch12-grpc.test.ts > deadline propagation (book §3) > the call inherits what is LEFT of the request deadline: a 1 s leaf under a 150 ms budget fails at ~150 ms, and the server cancels 186ms
+ ✓ tests/v1/ch12-graphql.test.ts > the worklist → orders hop under failure > a slow orders service is cut at the REQUEST deadline: partial data, UPSTREAM_TIMEOUT errors, the service sees the cancel 261ms
+ ✓ tests/v1/ch12-graphql.test.ts > the worklist → orders hop under failure > no orders service configured: the lab orders are UPSTREAM_UNAVAILABLE, the rest of the screen still renders 12ms
+ ✓ tests/v1/ch12-graphql.test.ts > the worklist → orders hop under failure > an unexpected resolver failure is masked ("internal error"), its details only in the log 8ms
+ ✓ tests/v1/ch12-graphql.test.ts > HTTP edges of /graphql > 401 without a session and 403 for a partner (problem+json, the shared chokepoint); GET is 405 5ms
+ ✓ tests/v1/ch12-graphql.test.ts > HTTP edges of /graphql > negotiates application/graphql-response+json, and is never cacheable (PHI) 8ms
+ ✓ tests/v1/ch12-grpc.test.ts > deadline propagation (book §3) > outside any request, calls still get a bounded default deadline (never "wait forever") 253ms
+ ✓ tests/v1/ch12-grpc.test.ts > wire identity: tags, not names (Ex 3) > a RENUMBERED server + the published client: the reference limit is read as the value, silently (H becomes N) 17ms
+ ✓ tests/v1/ch12-grpc.test.ts > wire identity: tags, not names (Ex 3) > the guard: published OK, a rename OK (wire-compatible), a renumber and a reserved-tag reuse are BREAKING 5ms
+ ✓ tests/v1/ch12-grpc.test.ts > wire identity: tags, not names (Ex 3) > why the guard exists: the runtime loader accepts a field that reuses a reserved number 1ms
+ ✓ tests/v1/ch12-webhook.test.ts > ack fast, process async, idempotently > the 202 goes out BEFORE the remittance is posted (posting takes 150 ms here) 445ms
+ ✓ tests/v1/ch12-webhook.test.ts > ack fast, process async, idempotently > out of order and terminal: a late "accepted" after "paid", or "denied" after "paid", changes nothing 468ms
+ ✓ tests/v1/ch12-webhook.test.ts > ack fast, process async, idempotently > a verified event that can never succeed is a 422 (the sender stops retrying): unknown claim, paid without an amount 29ms
+ ✓ tests/v1/ch12-webhook.test.ts > ack fast, process async, idempotently > a signed body that is not JSON: 415; the audit log never contains the secret or a signature 3ms
+ ✓ tests/v1/ch12-webhook.test.ts > ack fast, process async, idempotently > /metrics shows the integration: received, verified, duplicates, signature failures, remittances posted 5ms
+ ✓ tests/v1/ch12-webhook.test.ts > not configured > without secrets the receiver refuses everything (503): it cannot verify, so it must not accept 26ms
+
+ Test Files  3 passed (3)
+      Tests  34 passed (34)
+   Start at  17:27:33
+   Duration  1.43s (tests 85%, import 12%, transform 4%)
+

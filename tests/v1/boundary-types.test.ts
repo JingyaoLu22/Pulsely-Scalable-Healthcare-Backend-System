@@ -117,6 +117,7 @@ describe('DTOs are not entities', () => {
       'createdAt',
       'encounterId',
       'id',
+      'paidAmountCents', // Ch 12 (additive): set by the clearinghouse webhook
       'status',
       'totalCents',
       'units',

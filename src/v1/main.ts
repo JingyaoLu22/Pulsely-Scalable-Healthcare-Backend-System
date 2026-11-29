@@ -1,5 +1,5 @@
 /**
- * Pulsely v1 entry point (node:http; Ch 7–11).
+ * Pulsely v1 entry point (node:http; Ch 7–12).
  *
  *   npm run start:v1                      # 0.0.0.0:3100
  *   UV_THREADPOOL_SIZE=8 npm run start:v1 # must be set BEFORE start: read once by libuv
@@ -18,6 +18,10 @@
  *   PULSELY_CLEARINGHOUSE_LATENCY_MS                  the stub clearinghouse's round trip (default 50)
  *   PULSELY_CURSOR_SECRET                             signs keyset cursors; ≥ 32 chars; SHARED by all instances (Ch 11)
  *   PULSELY_RATE_LIMIT=0                              lab switch: disable the per-principal token buckets (Ch 11)
+ *   PULSELY_ORDERS_ADDR=127.0.0.1:50051               the orders service (gRPC, `npm run start:orders`) (Ch 12)
+ *   PULSELY_REQUEST_BUDGET_MS=2000                    every request's deadline, propagated to gRPC calls (Ch 12)
+ *   PULSELY_GRAPHQL_MODE=production|development       persisted operations only + no introspection, or free-form (Ch 12)
+ *   PULSELY_CLEARINGHOUSE_WEBHOOK_SECRET[_PREVIOUS]   HMAC secrets for POST /v1/webhooks/claims, ≥ 32 chars (Ch 12)
  *   PULSELY_LAB_ROUTES=1, PULSELY_LAB_LEAK=…, PULSELY_LAB_REASON_GATE=naive|bounded|safe   LAB ONLY
  * Signals: SIGTERM/SIGINT → graceful drain (ADR-008); SIGUSR2 → write a heap snapshot (contains PHI!).
  * Exit codes: 0 drained, 1 drain deadline hit (ADR-008), 78 invalid configuration.
@@ -36,6 +40,8 @@ import { createProcessPool, type OffloadPool } from './offload.js';
 import { rankPanelSync } from './panel.js';
 import { createCpuPool, type CpuPool } from './piscina-pool.js';
 import { createClearinghouse } from './clearinghouse.js';
+import { createClinicalStore } from './clinical-store.js';
+import { createGrpcOrdersClient } from './orders-client.js';
 import { CursorCodec } from './cursor.js';
 import { DEFAULT_RATE_POLICY, InProcessBuckets, RateLimiter, type BucketPolicy } from './rate-limit.js';
 import { IdempotencyStore } from './idempotency.js';
@@ -105,6 +111,13 @@ const rateLimiter = new RateLimiter(
 );
 if (!c.PULSELY_RATE_LIMIT) always('[WARNING] PULSELY_RATE_LIMIT=0: rate limiting is OFF (lab only)');
 
+// Ch 12: the east-west hop and the partner ingress.
+const orders = c.PULSELY_ORDERS_ADDR ? createGrpcOrdersClient(c.PULSELY_ORDERS_ADDR) : undefined;
+if (!orders) always('[WARNING] PULSELY_ORDERS_ADDR is not set: the GraphQL worklist will report lab orders as unavailable');
+if (!c.PULSELY_CLEARINGHOUSE_WEBHOOK_SECRET) always('[WARNING] PULSELY_CLEARINGHOUSE_WEBHOOK_SECRET is not set: POST /v1/webhooks/claims answers 503');
+if (c.PULSELY_GRAPHQL_MODE !== 'production') always('[WARNING] PULSELY_GRAPHQL_MODE=development: free-form GraphQL queries and introspection are allowed');
+if (c.PULSELY_LAB_GRAPHQL_LOADERS !== 'request') always(`[WARNING] PULSELY_LAB_GRAPHQL_LOADERS=${c.PULSELY_LAB_GRAPHQL_LOADERS}: GraphQL loaders are deliberately wrong (lab only)`);
+
 let lifecycleRef: Lifecycle | undefined;
 const server = createV1Server({
   store: createStore(),
@@ -127,6 +140,20 @@ const server = createV1Server({
   clearinghouse: createClearinghouse(c.PULSELY_CLEARINGHOUSE_LATENCY_MS),
   cursors,
   rateLimiter,
+  clinical: createClinicalStore({ worklist: c.PULSELY_SEED_WORKLIST }),
+  requestBudgetMs: c.PULSELY_REQUEST_BUDGET_MS,
+  ...(orders ? { orders } : {}),
+  graphql: { mode: c.PULSELY_GRAPHQL_MODE, loaders: c.PULSELY_LAB_GRAPHQL_LOADERS },
+  ...(c.PULSELY_CLEARINGHOUSE_WEBHOOK_SECRET
+    ? {
+        webhooks: {
+          clearinghouse: {
+            current: c.PULSELY_CLEARINGHOUSE_WEBHOOK_SECRET,
+            ...(c.PULSELY_CLEARINGHOUSE_WEBHOOK_SECRET_PREVIOUS ? { previous: c.PULSELY_CLEARINGHOUSE_WEBHOOK_SECRET_PREVIOUS } : {}),
+          },
+        },
+      }
+    : {}),
   trustedProxies: c.PULSELY_TRUSTED_PROXIES,
   labRoutes: c.PULSELY_LAB_ROUTES,
   pbkdf2Iterations: c.PULSELY_PBKDF2_ITERATIONS,
@@ -144,6 +171,7 @@ const lifecycle = createLifecycle({
   killGraceMs: c.PULSELY_KILL_GRACE_MS,
   closers: [
     { name: 'idempotency sweeper', close: async () => clearInterval(sweeper) },
+    { name: 'orders gRPC channel', close: async () => orders?.close() },
     { name: 'cpu pool', close: async () => cpuPool?.close() },
     { name: 'process pool', close: async () => processPool?.close() },
     { name: 'postgres pool', close: async () => db?.end() },

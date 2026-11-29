@@ -6,6 +6,7 @@
  */
 import type { CreateEncounterRequest, ReplaceEncounterRequest } from '../contracts/encounters.js';
 import { newEncounterId, type EncounterId, type PatientId, type ProviderId } from './ids.js';
+import type { OrderId } from './orders.js';
 
 export type EncounterStatus = 'scheduled' | 'arrived' | 'in-progress' | 'signed' | 'billed';
 
@@ -25,6 +26,8 @@ export interface Encounter {
   readonly createdBy: ProviderId;
   /** Optimistic-concurrency version (Ch 10): exposed only as the ETag `"v<version>"`, never as a field. */
   readonly version: number;
+  /** Ch 12: the lab order this visit reviews (the worklist shows its result). Internal: not in the REST DTO. */
+  readonly labOrderId: OrderId | null;
 }
 
 /** Only a PARSED request can become an encounter: the parameter type is the gate's output. */
@@ -42,6 +45,7 @@ export function scheduleEncounter(input: CreateEncounterRequest, provider: Provi
     updatedAt: now,
     createdBy: provider,
     version: 1,
+    labOrderId: null,
   };
 }
 

@@ -53,6 +53,8 @@ export interface ClaimResponse {
   totalCents: number;
   status: Claim['status'];
   clearinghouseRef: string;
+  /** Ch 12 (additive): set once the payer has paid (from the clearinghouse webhook). */
+  paidAmountCents: number | null;
   createdAt: string;
 }
 
@@ -66,6 +68,7 @@ export function toClaimResponse(c: Claim): ClaimResponse {
     totalCents: c.totalCents,
     status: c.status,
     clearinghouseRef: c.clearinghouseRef,
+    paidAmountCents: c.paidAmountCents,
     createdAt: c.createdAt.toISOString(),
   };
 }

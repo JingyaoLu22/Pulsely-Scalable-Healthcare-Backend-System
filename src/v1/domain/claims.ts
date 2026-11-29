@@ -22,10 +22,28 @@ export interface ClaimDraft {
   readonly createdAt: Date;
 }
 
-/** What Pulsely records: a claim the clearinghouse accepted (Ch 10). */
+/**
+ * Where a claim can be, after submission (Ch 12: the clearinghouse tells us, by
+ * webhook). Monotonic: submitted → accepted → paid | denied; paid and denied are
+ * terminal. Webhooks arrive AT LEAST ONCE and in ANY ORDER, so a transition that
+ * would go backwards (a late "accepted" after "paid") is ignored, not applied.
+ */
+export const CLAIM_STATUSES = ['submitted', 'accepted', 'paid', 'denied'] as const;
+export type ClaimStatus = (typeof CLAIM_STATUSES)[number];
+const RANK: Readonly<Record<ClaimStatus, number>> = { submitted: 0, accepted: 1, paid: 2, denied: 2 };
+
+/** What Pulsely records: a claim the clearinghouse accepted (Ch 10), and what the payer decided (Ch 12). */
 export interface Claim extends Omit<ClaimDraft, 'status'> {
-  readonly status: 'submitted';
+  readonly status: ClaimStatus;
   readonly clearinghouseRef: string;
+  /** Set when paid (the remittance), else null. */
+  readonly paidAmountCents: number | null;
+}
+
+/** The next state, or null when the event must not change anything (a duplicate, a late arrival, a terminal claim). */
+export function transitionClaim(c: Claim, to: Exclude<ClaimStatus, 'submitted'>, paidAmountCents: number | null): Claim | null {
+  if (RANK[to] <= RANK[c.status]) return null; // never backwards, never sideways out of a terminal state
+  return { ...c, status: to, paidAmountCents: to === 'paid' ? paidAmountCents : null };
 }
 
 /**
@@ -53,5 +71,5 @@ export function draftClaim(claim: ValidatedClaim, encounter: Encounter, actor: P
 }
 
 export function markSubmitted(draft: ClaimDraft, clearinghouseRef: string): Claim {
-  return { ...draft, status: 'submitted', clearinghouseRef };
+  return { ...draft, status: 'submitted', clearinghouseRef, paidAmountCents: null };
 }

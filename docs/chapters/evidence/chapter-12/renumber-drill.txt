@@ -1,0 +1,17 @@
+renumber drill · Hemoglobin A1c/Hemoglobin.total in Blood for p-1001 (synthetic) · node v26.5.0
+
+1. end to end over gRPC (server contract → client contract)
+  TRUTH (the orders service store)   value  8.8 %  ref ≤  5.6  flag H
+  published → published              value  8.8 %  ref ≤  5.6  flag H
+  RENUMBERED → published (old client) value  5.6 %  ref ≤  8.8  flag N
+
+2. at the wire: encode with one .proto, decode with the published one
+  RENAMED value_num → result_value (tag 3 kept)      bytes 199a99999999992140516666666666661640  → published reads valueNum=8.8 referenceHigh=5.6
+  RENUMBERED value_num 3 → 10, reference_high 10 → 3 bytes 196666666666661640519a99999999992140  → published reads valueNum=5.6 referenceHigh=8.8
+
+3. the fix: keep tags forever, reserve what you remove, and guard it in CI
+  @grpc/proto-loader loads a proto that REUSES reserved tag 12: no error (it parses `reserved`, it does not enforce it)
+  proto-guard proto                            OK
+  proto-guard labs/ch12/protos/renamed         OK (pulsely.orders.v1.Order.value_num renamed to result_value (tag 3 unchanged): wire-compatible)
+  proto-guard labs/ch12/protos/renumbered      ✖ pulsely.orders.v1.Order.value_num was RENUMBERED 3 → 10: old readers decode tag 3 as something else | pulsely.orders.v1.Order.reference_high was RENUMBERED 10 → 3: old readers decode tag 10 as something else
+  proto-guard labs/ch12/protos/reserved-reused ✖ pulsely.orders.v1.Order.critical_flag uses RESERVED number 12

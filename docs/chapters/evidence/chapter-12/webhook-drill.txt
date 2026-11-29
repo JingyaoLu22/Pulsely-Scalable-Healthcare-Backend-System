@@ -1,0 +1,16 @@
+webhook drill · 20 claims · ack loss 30% · seed 7 · node v26.5.0
+
+sender: 68 deliveries of 45 events (23 acks lost → retried)
+  attacker 6-min-old capture 400       ×1
+  attacker forged 401                  ×1
+  attacker replay 200                  ×68
+  attacker tamper 401                  ×10
+  sender (late redelivery) 200         ×5
+  sender 200                           ×23
+  sender 202                           ×45
+
+claims in their true final state, posted exactly once: 20/20
+remittances posted: 13 (paid claims: 13) · ledger 151626 cents (expected 151626)
+receiver: {"received":153,"verified":141,"signatureFailures":11,"stale":1,"malformed":0,"duplicates":96,"queued":45,"processed":45,"remittancesPosted":13,"ignoredTransitions":5,"rotationPreviousKeyUsed":0}
+
+PASS: exactly-once PROCESSING over at-least-once delivery, under replay, tamper and forgery

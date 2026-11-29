@@ -1,0 +1,25 @@
+query RoundingWorklist($first: Int = 20) {
+  worklist(first: $first) {
+    id
+    reason
+    status
+    scheduledFor
+    patient {
+      id
+      name
+      mrn
+    }
+    labOrder {
+      id
+      testName
+      status
+      result {
+        valueNum
+        unit
+        referenceHigh
+        flag
+        resultedAt
+      }
+    }
+  }
+}

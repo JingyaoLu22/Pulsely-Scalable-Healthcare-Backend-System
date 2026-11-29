@@ -31,6 +31,12 @@
  *   per-principal token-bucket rate limiting (tiers, read/write budgets, cost
  *   weights, 429 + Retry-After, RateLimit-* on every contract response);
  *   the note → noteContent expand phase with a deprecated-field usage metric.
+ * Added in Ch 12 (beyond REST, ADR-012a/b):
+ *   POST /graphql: the client-shaped worklist (request-scoped DataLoaders, depth and
+ *   complexity limits, persisted-query allowlist, cost-based rate limiting);
+ *   the worklist's lab orders come from the ORDERS SERVICE over gRPC, with the
+ *   request's absolute deadline (set here, at the edge) propagated to every call;
+ *   POST /v1/webhooks/claims: the signed, replay-safe claim-status webhook.
  * Everything else (/healthz, /readyz, vitals, chart, documents, formulary) is
  * DELEGATED to v0's createApp. node:http owns framing, keep-alive, pipelining
  * order, chunked bodies, timeouts and output backpressure.
@@ -66,6 +72,9 @@ import { LruCache } from './lru.js';
 import type { OffloadPool } from './offload.js';
 import { rankPanelChunked, rankPanelSync } from './panel.js';
 import type { CpuPool } from './piscina-pool.js';
+import { createGraphqlHandler, type GraphqlOptions } from './graphql/handler.js';
+import type { OrdersClient } from './orders-client.js';
+import { ClaimWebhookInbox, type WebhookSecrets } from './webhooks.js';
 import { InProcessBuckets, RateLimiter, rateLimitHeaders, type Tier } from './rate-limit.js';
 import { contractRouter, naiveSubmitClaim, type ResourceDeps } from './resources.js';
 import { Router, type RouteMatch, type RouteMeta } from './router.js';
@@ -117,6 +126,18 @@ export interface V1Options {
   cursors?: CursorCodec;
   /** Per-principal token buckets (Ch 11). Default: in-process store, DEFAULT_RATE_POLICY. */
   rateLimiter?: RateLimiter;
+  /** Ch 12: every request's ABSOLUTE deadline is arrival + this (default 2000 ms); gRPC calls inherit what is left. */
+  requestBudgetMs?: number;
+  /** Ch 12: the orders service (gRPC client). Absent: the worklist's lab orders are reported unavailable. */
+  orders?: OrdersClient;
+  /** Ch 12: POST /graphql. Default: production mode (registered operations only), request-scoped loaders. */
+  graphql?: GraphqlOptions;
+  /**
+   * Ch 12: the clearinghouse's signed claim-status webhook. Without secrets the
+   * route answers 503 (a receiver that can't verify must not accept). `inbox` may be
+   * injected (tests); by default one is created over the clinical store.
+   */
+  webhooks?: { clearinghouse: WebhookSecrets; inbox?: ClaimWebhookInbox; postingLatencyMs?: number };
   trustedProxies: readonly string[];
   labRoutes: boolean;
   pbkdf2Iterations: number;
@@ -154,9 +175,16 @@ export function createV1Handler(o: V1Options): (req: IncomingMessage, res: Serve
     clearinghouse: o.clearinghouse ?? createClearinghouse(),
     cursors: o.cursors ?? CursorCodec.ephemeral(),
     deprecations: new DeprecationTracker(),
+    webhooks: undefined,
     maxBodyBytes: o.maxBodyBytes,
     reasonGate: o.reasonGate ?? 'safe',
   };
+  if (o.webhooks)
+    deps.webhooks = {
+      secrets: o.webhooks.clearinghouse,
+      inbox: o.webhooks.inbox ?? new ClaimWebhookInbox(deps.clinical, { postingLatencyMs: o.webhooks.postingLatencyMs ?? 0, log: o.log }),
+      log: o.log,
+    };
   const limiter = o.rateLimiter ?? new RateLimiter(new InProcessBuckets());
   const apiVersions = { v1: 0, unversioned: 0 }; // the dashboard that gates the sunset
 
@@ -172,6 +200,18 @@ export function createV1Handler(o: V1Options): (req: IncomingMessage, res: Serve
 
   const contract = contractRouter(deps);
   const ops = opsRouter(); // no autoHead: a HEAD on /exports would run a whole DB cursor for nothing
+  const graphql = createGraphqlHandler(
+    {
+      store: o.store,
+      clinical: deps.clinical,
+      orders: o.orders,
+      maxBodyBytes: o.maxBodyBytes,
+      // cost is work (ADR-011 b): GraphQL charges by measured complexity, from the read budget
+      charge: (req, res, tokens) => rateLimit(req, res, { template: '/graphql', cost: tokens, budget: 'read', onLimiterFailure: 'open' }),
+      log: o.log,
+    },
+    o.graphql ?? { mode: 'production', loaders: 'request' },
+  );
 
   return (req, res) => {
     const url = new URL(req.url ?? '/', 'http://pulsely.invalid');
@@ -190,7 +230,7 @@ export function createV1Handler(o: V1Options): (req: IncomingMessage, res: Serve
             count(meta.label, res.statusCode);
             o.log(contextLine(`[req] ${route} → ${res.statusCode}`));
           }),
-      { requestId },
+      { requestId, deadline: Date.now() + (o.requestBudgetMs ?? 2_000) }, // ONE countdown for the whole call tree
     );
     o.lifecycle.track?.(work); // the drain waits for the handler (audit included), not just the response
   };
@@ -240,6 +280,13 @@ export function createV1Handler(o: V1Options): (req: IncomingMessage, res: Serve
     }
     if (versioned) throw new ProblemError('not-found', `no resource at ${url.pathname}`);
 
+    // ── GraphQL (Ch 12): its own contract (api/graphql/schema.graphql), one endpoint ──
+    if (url.pathname === '/graphql') {
+      meta.label = `${method} /graphql`;
+      if (method !== 'POST') throw new ProblemError('method-not-allowed', 'GraphQL is served over POST', {}, { Allow: 'POST' });
+      return graphql(req, res);
+    }
+
     // ── operational routes (unversioned, not part of the public contract) ────
     const opsTemplate = ops.templateFor(url.pathname);
     if (opsTemplate) meta.label = `${method} ${opsTemplate}`;
@@ -267,7 +314,7 @@ export function createV1Handler(o: V1Options): (req: IncomingMessage, res: Serve
         ? { tier: 'user', key: `user:${p.clinicianId}` }
         : p?.kind === 'partner'
           ? { tier: 'partner', key: `partner:${p.partnerId}` }
-          : { tier: 'anon', key: `ip:${resolveClient(req.socket.remoteAddress, flatHeaders(req), 'encrypted' in req.socket, o.trustedProxies).clientIp}` };
+          : { tier: route.anonTier ?? 'anon', key: `ip:${resolveClient(req.socket.remoteAddress, flatHeaders(req), 'encrypted' in req.socket, o.trustedProxies).clientIp}` };
     let decision;
     try {
       decision = limiter.check({ ...who, budget: route.budget, cost: route.cost });
@@ -340,6 +387,8 @@ export function createV1Handler(o: V1Options): (req: IncomingMessage, res: Serve
           apiVersions, // unversioned → 0 is the sunset gate
           rateLimit: limiter.stats(), // 429s per key: a rising line on a quiet key is abuse starting
           cursors: { decodeFailures: deps.cursors.failures }, // a spike: client bug or tampering probe
+          orders: { rpcCalls: o.orders?.calls() ?? 0, configured: o.orders !== undefined }, // Ch 12: the east-west hop
+          webhooks: deps.webhooks?.inbox.stats ?? null, // signatureFailures spiking = a probe or a botched rotation
           deprecations: deps.deprecations.stats(), // reads of deprecated fields: the contract-phase gate
         },
         { 'Cache-Control': 'no-store' },

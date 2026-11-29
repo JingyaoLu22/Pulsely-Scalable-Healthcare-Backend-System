@@ -1,0 +1,58 @@
+# Pulsely's GraphQL contract (Ch 12, ADR-012a). DESIGN-FIRST: the server loads this file.
+#
+# The north-south surface for AGGREGATION-HEAVY screens (the rounding app's worklist):
+# the client states the exact tree it needs and gets exactly that, in one request,
+# instead of ~40 REST round trips. REST (/v1, api/openapi.yaml) remains the
+# cacheable, public resource surface. Same evolution rules as the REST contract:
+# additive only; removing a field or making a nullable field non-null is breaking
+# (deprecate with @deprecated, measure, then remove).
+#
+# Operational limits (ADR-012a): depth <= 6, complexity <= 1000 (every field 1, a
+# list field multiplies its subtree by `first`), `first` <= 50. In production only
+# REGISTERED operations (api/graphql/operations/*.graphql) run, by sha256 hash, and
+# introspection is disabled.
+
+type Query {
+  "The caller's worklist: upcoming encounters of patients on their care team, soonest first."
+  worklist(first: Int = 20): [Encounter!]!
+  "One patient on the caller's care team; null when absent OR not yours (existence is PHI)."
+  patient(id: ID!): Patient
+}
+
+type Encounter {
+  id: ID!
+  reason: String!
+  status: String!
+  scheduledFor: String!
+  patient: Patient!
+  "The lab order this visit is reviewing, from the orders service (gRPC). Null if none, or if the orders service missed the request deadline (see errors)."
+  labOrder: LabOrder
+}
+
+type Patient {
+  id: ID!
+  name: String!
+  mrn: String!
+  birthDate: String!
+  "This patient's upcoming encounters (the cycle Patient -> Encounter -> Patient is why depth is limited)."
+  encounters(first: Int = 10): [Encounter!]!
+}
+
+type LabOrder {
+  id: ID!
+  testName: String!
+  code: String!
+  status: String!
+  "Absent until the lab has resulted."
+  result: LabResult
+}
+
+type LabResult {
+  "Null only if the lab reported no numeric value."
+  valueNum: Float
+  unit: String!
+  referenceHigh: Float
+  "H when valueNum is above referenceHigh, otherwise N."
+  flag: String!
+  resultedAt: String!
+}

@@ -16,6 +16,7 @@
  *   /orders                                  GET              (Ch 11: clinicians and integration partners)
  *   /orders/{orderId}                        GET
  *   /search/patients                         GET              (Ch 11: the expensive read, cost 5)
+ *   /webhooks/claims                         POST             (Ch 12: the clearinghouse calls US; HMAC-signed, replay-safe)
  *   (+ HEAD wherever GET is, from the router)
  *
  * Every route declares a STRICT query schema (parsed before the handler; an
@@ -48,6 +49,7 @@ import { ORDER_KINDS, ORDER_STATUSES, OrderIdSchema, type Order } from './domain
 import { SlotIdSchema, type Slot } from './domain/slots.js';
 import { etagFor, ifMatchHolds, ifNoneMatchHits, readBody, sendEmpty, sendJson } from './http.js';
 import { requestFingerprint, type IdempotencyStore, type StoredResponse } from './idempotency.js';
+import { ClaimStatusChanged, SIGNATURE_HEADER, TOLERANCE_SEC, verifySignature, WEBHOOK_CHALLENGE, type ClaimWebhookInbox, type WebhookSecrets } from './webhooks.js';
 import { keysetPage, PageQuery, type Page, type SortSpec } from './pagination.js';
 import { Router, type RouteContext } from './router.js';
 import type { Patient } from '../v0/store.js';
@@ -59,6 +61,8 @@ export interface ResourceDeps {
   clearinghouse: Clearinghouse;
   cursors: CursorCodec;
   deprecations: DeprecationTracker;
+  /** Ch 12: the clearinghouse webhook receiver; undefined → 503 (not configured). */
+  webhooks: { secrets: WebhookSecrets; inbox: ClaimWebhookInbox; log: (line: string) => void } | undefined;
   maxBodyBytes: number;
   reasonGate: ReasonGate;
 }
@@ -315,6 +319,38 @@ export function contractRouter(d: ResourceDeps): Router {
     const order = d.clinical.getOrder(idOr404(OrderIdSchema, param(c, 0), 'order'));
     if (!order || !orderVisible(who, order)) throw notFound('order');
     sendJson(c.res, 200, toOrderResponse(order), NO_STORE);
+  });
+
+  // ── the clearinghouse webhook (Ch 12 increment B, ADR-012b) ──────────────
+  // Partner machines have no session: they get a partner-sized bucket, per IP. Money ingress
+  // fails CLOSED if the limiter is down: the sender retries, so refusing costs latency, not data.
+  r.on('POST', '/webhooks/claims', { query: NO_QUERY, budget: 'write', onLimiterFailure: 'closed', anonTier: 'partner' }, async ({ req, res }) => {
+    const w = d.webhooks;
+    if (!w) throw new ProblemError('service-unavailable', 'the claim webhook receiver is not configured', {}, { 'Retry-After': '300' });
+    const raw = await readBody(req, d.maxBodyBytes); // the RAW bytes: nothing is parsed before the signature is checked
+    const stats = w.inbox.stats;
+    stats.received++;
+    const header = req.headers[SIGNATURE_HEADER];
+    const verdict = verifySignature(typeof header === 'string' ? header : undefined, raw, w.secrets, Math.floor(Date.now() / 1000));
+    if (!verdict.ok) {
+      // the audit line names the outcome and the source, never the secret or the signature
+      w.log(`[webhook] verify=${verdict.reason} from=${req.socket.remoteAddress ?? '?'} bytes=${raw.length}`);
+      if (verdict.reason === 'stale') {
+        stats.stale++;
+        throw new ProblemError('bad-request', `signature timestamp outside the ${TOLERANCE_SEC} s tolerance window`);
+      }
+      if (verdict.reason === 'malformed') stats.malformed++;
+      stats.signatureFailures++;
+      throw new ProblemError('unauthorized', 'missing or invalid webhook signature', {}, { 'WWW-Authenticate': WEBHOOK_CHALLENGE });
+    }
+    stats.verified++;
+    if (verdict.key === 'previous') stats.rotationPreviousKeyUsed++;
+    const event = parseOrThrow(ClaimStatusChanged, readJson(req.headers, raw), 'the event failed validation'); // trusted bytes, now parsed
+    if (!d.clinical.getClaim(event.claim_id)) throw unknownRef('claim_id', 'unknown_claim', 'no such claim'); // 422: retrying can't fix it
+    const outcome = w.inbox.accept(event);
+    w.log(`[webhook] event=${event.event_id} claim=${event.claim_id} status=${event.status} verify=ok(${verdict.key}) dedup=${outcome === 'queued' ? 'new' : 'hit'}`);
+    // ACK FAST: 202 for a new event (the remittance is posted by the worker, after this response), 200 for a duplicate
+    sendJson(res, outcome === 'queued' ? 202 : 200, { eventId: event.event_id, status: outcome }, NO_STORE);
   });
 
   return r;

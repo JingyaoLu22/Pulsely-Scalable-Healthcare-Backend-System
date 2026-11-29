@@ -1,0 +1,8 @@
+query PatientCard($id: ID!) {
+  patient(id: $id) {
+    id
+    name
+    mrn
+    birthDate
+  }
+}

@@ -1,0 +1,6 @@
+gRPC channel reuse · 500 GetOrder calls, 50 in flight, orders service in-process (loopback) · node v26.5.0
+
+  shared channel               500 calls in    63 ms  (  126 µs/call)  peak TCP sockets    2  failed 0
+  new channel per call         500 calls in   139 ms  (  277 µs/call)  peak TCP sockets    2  failed 0
+  … with its own connection    500 calls in   200 ms  (  400 µs/call)  peak TCP sockets   50  failed 0
+  shared channel (again)       500 calls in    58 ms  (  117 µs/call)  peak TCP sockets    2  failed 0

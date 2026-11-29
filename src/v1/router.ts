@@ -21,7 +21,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { z } from 'zod';
 import { ProblemError } from '../lib/problem.js';
 import { parseQuery } from './boundary.js';
-import type { Budget } from './rate-limit.js';
+import type { Budget, Tier } from './rate-limit.js';
 
 export interface BaseContext {
   req: IncomingMessage;
@@ -44,6 +44,8 @@ export interface RouteSpec<Q> {
   budget?: Budget;
   /** If the limiter's store is unavailable: serve anyway ('open', default) or refuse with 503 ('closed'). */
   onLimiterFailure?: 'open' | 'closed';
+  /** The tier for callers WITHOUT a session (still keyed per IP). Default 'anon'; a partner-facing ingress uses 'partner'. */
+  anonTier?: Tier;
 }
 
 /** What the dispatcher needs to know before running the route (rate limiting). */
@@ -52,6 +54,7 @@ export interface RouteMeta {
   cost: number;
   budget: Budget;
   onLimiterFailure: 'open' | 'closed';
+  anonTier?: Tier;
 }
 
 interface Route {
@@ -85,7 +88,7 @@ export class Router {
       method,
       template,
       pattern: compileTemplate(template),
-      meta: { template, cost: spec.cost ?? 1, budget, onLimiterFailure: spec.onLimiterFailure ?? 'open' },
+      meta: { template, cost: spec.cost ?? 1, budget, onLimiterFailure: spec.onLimiterFailure ?? 'open', ...(spec.anonTier ? { anonTier: spec.anonTier } : {}) },
       // the schema and the handler are closed over together, so `query` is typed as Q without a cast
       run: (c) => handler({ ...c, query: parseQuery(spec.query, Object.fromEntries(c.url.searchParams)) }),
     });

@@ -81,7 +81,8 @@ distributed (V) → secured and operable (VI) → shipped (VII) → capstone (VI
 
 ### Ch 12: Beyond REST: GraphQL, gRPC, Webhooks
 - **Book:** GraphQL worklist N+1 → DataLoader (+ singleton-loader leak); depth/complexity limits + persisted queries; **gRPC** `order.proto` `GetOrder` with deadline + tag-renumber corruption demo; **signed claim-status webhook** (HMAC, timestamp window, event-id dedup, replay test, tamper test); **ADR-012a/b**.
-- **New tech:** graphql, dataloader, @grpc/grpc-js.
+- **New tech:** graphql, dataloader, @grpc/grpc-js (+ @grpc/proto-loader; protobufjs dev-only for the wire guard).
+- **Decided:** graphql-js on `node:http` (no Apollo/Express before Ch 13); SDL file as the contract + persisted-operation allowlist; the orders service as a separate process (`src/orders/`) with `GetOrder` + `BatchGetOrders`, `optional double value_num`; codegen via `proto-loader-gen-types` (post-processed) + drift test + `labs/tools/proto-guard.ts` (the loader doesn't enforce `reserved`); webhook at `/v1/webhooks/claims` in the OpenAPI contract, partner-sized per-IP bucket, fails closed; monotonic claim status + ledger keyed by event id.
 
 ### Ch 13: Express From First Principles
 - **Book:** `tinyexpress` (~60 lines); **Pulsely on Express** with the canonical middleware order; asyncHandler; supertest async-error test (hang → fixed twice); ordering-invariant regression tests.

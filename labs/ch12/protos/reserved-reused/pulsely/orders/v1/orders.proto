@@ -1,0 +1,53 @@
+// LAB COPY (labs/ch12): DO NOT USE. Pulsely's INTERNAL (east-west) contract: v1's worklist → the orders service (Ch 12, ADR-012a).
+// One IDL, both ends generated from it (src/generated/, `npm run gen:proto`).
+//
+// WIRE-COMPATIBILITY RULES (book Ch 12 §3):
+//   - The field NUMBER (tag) is the wire identity; the name never travels.
+//     Renaming a field is free. RENUMBERING one is silent corruption
+//     (labs/ch12/renumber-drill.ts shows a reference range read as the result).
+//   - Add fields with NEW numbers only. When removing one, `reserved` its
+//     number AND name so no future field can reuse them.
+//   - proto3 has no `required` (a one-way door). `optional` gives presence
+//     where 0 must be distinguishable from "not resulted yet".
+syntax = "proto3";
+
+package pulsely.orders.v1;
+
+service OrderService {
+  // The book's call: one order by id (NOT_FOUND if there is no such order).
+  rpc GetOrder(GetOrderRequest) returns (Order);
+  // The same, for many ids in ONE round trip: what a DataLoader batch function needs.
+  // Unknown ids are simply absent from the response; callers match by id.
+  rpc BatchGetOrders(BatchGetOrdersRequest) returns (BatchGetOrdersResponse);
+}
+
+message GetOrderRequest {
+  string id = 1;
+}
+
+message BatchGetOrdersRequest {
+  repeated string ids = 1;
+}
+
+message BatchGetOrdersResponse {
+  repeated Order orders = 1;
+}
+
+message Order {
+  // LAB (Ch 12 Ex 3): the CORRECT way to remove a field is to reserve its number AND name...
+  reserved 12;
+  reserved "legacy_flag";
+  string id = 1;
+  string test_name = 2;
+  optional double value_num = 3;
+  string unit = 4;
+  string patient_id = 5;
+  string code = 6;
+  string code_system = 7;
+  string status = 8;
+  string kind = 9;
+  optional double reference_high = 10;
+  string resulted_at = 11;
+  // ...so that a later edit which reuses the number fails to COMPILE, instead of corrupting old readers:
+  string critical_flag = 12;
+}

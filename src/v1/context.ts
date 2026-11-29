@@ -12,6 +12,12 @@ import { randomUUID } from 'node:crypto';
 export interface RequestContext {
   requestId: string;
   actorId?: string;
+  /**
+   * Ch 12: the request's ABSOLUTE deadline (epoch ms), set once at the edge. Every
+   * downstream call is given what is LEFT of it, so the whole call tree shares one
+   * countdown instead of each hop starting a fresh timer (book §3).
+   */
+  deadline?: number;
 }
 
 export const requestContext = new AsyncLocalStorage<RequestContext>();

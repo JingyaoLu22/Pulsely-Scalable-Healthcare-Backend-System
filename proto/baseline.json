@@ -1,0 +1,108 @@
+{
+  "messages": {
+    "pulsely.orders.v1.GetOrderRequest": {
+      "fields": {
+        "id": {
+          "number": 1,
+          "type": "string",
+          "repeated": false
+        }
+      },
+      "reservedNumbers": [],
+      "reservedNames": []
+    },
+    "pulsely.orders.v1.BatchGetOrdersRequest": {
+      "fields": {
+        "ids": {
+          "number": 1,
+          "type": "string",
+          "repeated": true
+        }
+      },
+      "reservedNumbers": [],
+      "reservedNames": []
+    },
+    "pulsely.orders.v1.BatchGetOrdersResponse": {
+      "fields": {
+        "orders": {
+          "number": 1,
+          "type": "Order",
+          "repeated": true
+        }
+      },
+      "reservedNumbers": [],
+      "reservedNames": []
+    },
+    "pulsely.orders.v1.Order": {
+      "fields": {
+        "id": {
+          "number": 1,
+          "type": "string",
+          "repeated": false
+        },
+        "test_name": {
+          "number": 2,
+          "type": "string",
+          "repeated": false
+        },
+        "value_num": {
+          "number": 3,
+          "type": "double",
+          "repeated": false
+        },
+        "unit": {
+          "number": 4,
+          "type": "string",
+          "repeated": false
+        },
+        "patient_id": {
+          "number": 5,
+          "type": "string",
+          "repeated": false
+        },
+        "code": {
+          "number": 6,
+          "type": "string",
+          "repeated": false
+        },
+        "code_system": {
+          "number": 7,
+          "type": "string",
+          "repeated": false
+        },
+        "status": {
+          "number": 8,
+          "type": "string",
+          "repeated": false
+        },
+        "kind": {
+          "number": 9,
+          "type": "string",
+          "repeated": false
+        },
+        "reference_high": {
+          "number": 10,
+          "type": "double",
+          "repeated": false
+        },
+        "resulted_at": {
+          "number": 11,
+          "type": "string",
+          "repeated": false
+        }
+      },
+      "reservedNumbers": [],
+      "reservedNames": []
+    }
+  },
+  "rpcs": {
+    "pulsely.orders.v1.OrderService/GetOrder": {
+      "request": "GetOrderRequest",
+      "response": "Order"
+    },
+    "pulsely.orders.v1.OrderService/BatchGetOrders": {
+      "request": "BatchGetOrdersRequest",
+      "response": "BatchGetOrdersResponse"
+    }
+  }
+}

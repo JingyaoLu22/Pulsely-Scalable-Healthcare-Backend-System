@@ -20,6 +20,8 @@ with an observable, distributed, cloud-ready platform.
 | `docs/adr/` | Architecture Decision Records |
 | `docs/architecture/` | Diagrams and design docs |
 | `api/openapi.yaml` | Pulsely's HTTP contract (OpenAPI 3.1, design-first, from Ch 10); `npm run lint:api` |
+| `api/graphql/` | The GraphQL contract (SDL) and the registered (persisted) operations (Ch 12) |
+| `proto/` | The internal gRPC contract (`pulsely.orders.v1`) and its published wire baseline (Ch 12); `npm run gen:proto` |
 | `references/` | The book's Markdown source (CC BY-NC-SA 4.0), kept apart from the code |
 
 Each completed chapter is a git tag, so any stage can be checked out on its own:

@@ -5,7 +5,7 @@ openapi: 3.1.0
 # Spectral (`npm run lint:api`, ruleset .spectral.yaml). All data is synthetic.
 info:
   title: Pulsely API
-  version: 1.1.0
+  version: 1.2.0
   summary: Connected-care platform (synthetic, learning project)
   description: |
     Resource-oriented HTTP API (Richardson L2). Status codes follow the policy table in
@@ -65,6 +65,8 @@ tags:
     description: Synthetic patients (PHI; visible to their care team only)
   - name: search
     description: Patient lookup (the expensive read)
+  - name: webhooks
+    description: Inbound partner callbacks (the partner calls Pulsely; HMAC-signed, replay-safe)
 
 paths:
   /patients:
@@ -612,6 +614,68 @@ paths:
         '406': { $ref: '#/components/responses/NotAcceptable' }
         '429': { $ref: '#/components/responses/TooManyRequests' }
 
+  /webhooks/claims:
+    post:
+      tags: [webhooks]
+      operationId: receiveClaimStatus
+      summary: The clearinghouse reports a claim's status (signed, at-least-once)
+      description: |
+        Called BY the clearinghouse (ADR-012b). No session: the signature is the credential.
+        `X-Pulsely-Signature: t=<unix seconds>,v1=<hex>` where v1 = HMAC-SHA256(secret, "<t>." + the raw
+        request body bytes). Rejected before parsing if the header is missing or malformed (401), the timestamp
+        is more than 300 s from Pulsely's clock (400), or the signature does not match the current or the
+        previous (rotation) secret (401). A verified event is deduplicated on `event_id`: the first delivery is
+        acknowledged with 202 at once and processed asynchronously; any redelivery or replay gets 200 and changes
+        nothing. Claim status only moves forward (a late or repeated event is ignored). Unknown fields are ignored.
+      security: []
+      parameters:
+        - name: X-Pulsely-Signature
+          in: header
+          required: true
+          description: 't=<unix seconds>,v1=<64 hex chars> (one or more v1 values)'
+          schema: { type: string, maxLength: 1000 }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ClaimStatusChanged' }
+            example:
+              event_id: evt_01HX9Z5Q7R
+              event: claim.status_changed
+              claim_id: 3f1c2a8e-9b7d-4c1e-8f2a-1b2c3d4e5f60
+              status: paid
+              paid_amount_cents: 12500
+              occurred_at: '2026-12-02T15:04:05Z'
+      responses:
+        '200':
+          description: A redelivery or replay of an event already received (nothing changed)
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/XRequestId' }
+            RateLimit-Limit: { $ref: '#/components/headers/RateLimitLimit' }
+            RateLimit-Remaining: { $ref: '#/components/headers/RateLimitRemaining' }
+            RateLimit-Reset: { $ref: '#/components/headers/RateLimitReset' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/WebhookAck' }
+        '202':
+          description: Received and queued; processed asynchronously
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/XRequestId' }
+            RateLimit-Limit: { $ref: '#/components/headers/RateLimitLimit' }
+            RateLimit-Remaining: { $ref: '#/components/headers/RateLimitRemaining' }
+            RateLimit-Reset: { $ref: '#/components/headers/RateLimitReset' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/WebhookAck' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '406': { $ref: '#/components/responses/NotAcceptable' }
+        '413': { $ref: '#/components/responses/PayloadTooLarge' }
+        '415': { $ref: '#/components/responses/UnsupportedMediaType' }
+        '422': { $ref: '#/components/responses/Validation' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        '503': { $ref: '#/components/responses/RateLimiterUnavailable' }
+
 components:
   securitySchemes:
     labSession:
@@ -853,7 +917,7 @@ components:
     Claim:
       type: object
       additionalProperties: false
-      required: [id, encounterId, cptCode, units, chargeAmountCents, totalCents, status, clearinghouseRef, createdAt]
+      required: [id, encounterId, cptCode, units, chargeAmountCents, totalCents, status, clearinghouseRef, paidAmountCents, createdAt]
       properties:
         id: { type: string, format: uuid }
         encounterId: { $ref: '#/components/schemas/EncounterId' }
@@ -861,8 +925,13 @@ components:
         units: { type: integer }
         chargeAmountCents: { type: integer }
         totalCents: { type: integer }
-        status: { type: string, enum: [submitted] }
+        status: { type: string, enum: [submitted, accepted, paid, denied], description: 'accepted / paid / denied added in 1.2 (tolerant readers ignore values they do not know)' }
         clearinghouseRef: { type: string }
+        paidAmountCents:
+          description: Set once the payer has paid (added in 1.2)
+          oneOf:
+            - { type: integer, minimum: 0 }
+            - { type: 'null' }
         createdAt: { type: string, format: date-time }
     ClaimPage:
       type: object
@@ -894,6 +963,26 @@ components:
       properties:
         items: { type: array, items: { $ref: '#/components/schemas/Order' } }
         nextCursor: { $ref: '#/components/schemas/NextCursor' }
+
+    ClaimStatusChanged:
+      description: The clearinghouse's event, in its own (snake_case) format. Tolerant reader - unknown fields are ignored.
+      type: object
+      additionalProperties: true
+      required: [event_id, event, claim_id, status, occurred_at]
+      properties:
+        event_id: { type: string, minLength: 1, maxLength: 128, description: 'The sender''s stable id: the dedup key' }
+        event: { type: string, enum: [claim.status_changed] }
+        claim_id: { type: string, format: uuid }
+        status: { type: string, enum: [accepted, paid, denied] }
+        paid_amount_cents: { type: integer, minimum: 0, description: Required when status is paid }
+        occurred_at: { type: string, format: date-time }
+    WebhookAck:
+      type: object
+      additionalProperties: false
+      required: [eventId, status]
+      properties:
+        eventId: { type: string }
+        status: { type: string, enum: [queued, duplicate] }
 
     Problem:
       description: RFC 9457 problem details. `type` is a stable URI from the Pulsely registry.

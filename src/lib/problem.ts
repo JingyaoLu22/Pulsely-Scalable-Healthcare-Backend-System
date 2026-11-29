@@ -38,7 +38,9 @@ export const PROBLEM_TYPES = {
   'header-fields-too-large': { status: 431, title: 'Request header fields too large' },
   internal: { status: 500, title: 'Internal error' },
   'not-implemented': { status: 501, title: 'Not implemented' },
+  'upstream-unavailable': { status: 502, title: 'Upstream service unavailable' },
   'service-unavailable': { status: 503, title: 'Service unavailable' },
+  'upstream-timeout': { status: 504, title: 'Upstream deadline exceeded' },
   'http-version-not-supported': { status: 505, title: 'HTTP version not supported' },
 } as const satisfies Record<string, { status: number; title: string }>;
 

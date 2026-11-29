@@ -1,0 +1,8 @@
+deadline drill · two processes: orders service (+1500 ms per call, pid 39310) and v1 (budget 300 ms, pid 39311) · node v26.5.0
+
+1. GraphQL worklist through v1, budget 300 ms, orders service slowed to 1500 ms:
+   HTTP 200 in 321 ms · 20 encounters, 20 with their patient, 20 lab orders null · errors: UPSTREAM_TIMEOUT (20)
+2. orders service log: 1 call(s) cancelled by the caller
+   [orders-grpc] BatchGetOrders cancelled by the caller (deadline 1795968586713)
+3. raw GetOrder, NO deadline      → OK                after 1530 ms
+3. raw GetOrder, deadline 300 ms  → DEADLINE_EXCEEDED after 313 ms

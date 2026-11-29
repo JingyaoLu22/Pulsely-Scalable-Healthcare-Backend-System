@@ -1,0 +1,26 @@
+N+1 drill · RoundingWorklist (first: 20) · orders service over gRPC, +2 ms per call · 30 runs per mode · node v26.5.0
+
+── loaders: none
+   backend per request: 21 DB queries + 20 RPCs   (orders service handled 20 calls/request)
+   latency median 6.5 ms   same data as 'none': yes
+── loaders: request
+   backend per request: 2 DB queries + 1 RPCs   (orders service handled 1 calls/request)
+   latency median 4.8 ms   same data as 'none': yes
+
+query log, worklist(first: 3), loaders=none: 4 DB + 3 RPC
+   [db] SELECT * FROM encounters WHERE patient_id = ANY($careTeam) AND status IN (…) ORDER BY scheduled_for, id LIMIT 3
+   [db] SELECT * FROM patients WHERE id = 'p-1001'
+   [rpc] OrderService/GetOrder 01a0f78c-e080-7000-8000-000000000000
+   [db] SELECT * FROM patients WHERE id = 'p-1001'
+   [rpc] OrderService/GetOrder 01a0f78c-e080-7000-8000-000000000001
+   [db] SELECT * FROM patients WHERE id = 'p-1001'
+   [rpc] OrderService/GetOrder 01a0f78c-e080-7000-8000-000000000002
+
+query log, worklist(first: 3), loaders=request: 2 DB + 1 RPC
+   [db] SELECT * FROM encounters WHERE patient_id = ANY($careTeam) AND status IN (…) ORDER BY scheduled_for, id LIMIT 3
+   [db] SELECT * FROM patients WHERE id = ANY($1)  -- 1 ids
+   [rpc] OrderService/BatchGetOrders 3 ids
+
+the singleton-loader leak (PatientCard p-1001; Dr. Okafor is NOT on p-1001’s care team):
+   loaders=request   Dr. Reyes sees "José Muñoz"; then Dr. Okafor sees null
+   loaders=singleton Dr. Reyes sees "José Muñoz"; then Dr. Okafor sees "José Muñoz"   ← LEAK

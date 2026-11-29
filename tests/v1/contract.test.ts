@@ -32,6 +32,8 @@ import { DeprecationTracker } from '../../src/v1/deprecations.js';
 import { IdempotencyStore } from '../../src/v1/idempotency.js';
 import { contractRouter } from '../../src/v1/resources.js';
 import { InProcessBuckets, RateLimiter, type BucketStore, type RatePolicy } from '../../src/v1/rate-limit.js';
+import { signatureHeader } from '../../src/v1/webhooks.js';
+import { randomBytes } from 'node:crypto';
 import { createStore } from '../../src/v0/store.js';
 import { ENCOUNTER, SESSIONS, startV1, type V1Harness } from '../helpers/v1-server.js';
 
@@ -125,12 +127,14 @@ const broken: BucketStore = {
     throw new Error('limiter store unreachable (synthetic)');
   },
 };
+const WEBHOOK_SECRET = randomBytes(32).toString('hex'); // per run, never committed
 beforeAll(async () => {
   h = await startV1({
     clinical: createClinicalStore(),
     idempotency: new IdempotencyStore({ maxKeysPerPrincipal: 4 }),
     clearinghouse: createClearinghouse(80), // slow enough for a concurrent retry to land in flight
     maxBodyBytes: 16 * 1024,
+    webhooks: { clearinghouse: { current: WEBHOOK_SECRET } },
   });
   throttled = await startV1({ rateLimiter: new RateLimiter(new InProcessBuckets(), EMPTY) });
   limiterDown = await startV1({ rateLimiter: new RateLimiter(broken) });
@@ -168,6 +172,7 @@ describe('api/openapi.yaml ⇄ the running server', () => {
       clearinghouse: createClearinghouse(0),
       cursors: CursorCodec.ephemeral(),
       deprecations: new DeprecationTracker(),
+      webhooks: undefined,
       maxBodyBytes: 1024,
       reasonGate: 'safe',
     });
@@ -296,6 +301,23 @@ describe('api/openapi.yaml ⇄ the running server', () => {
     await call('GET', '/search/patients', '/search/patients?q=jose'); // 401
     await call('GET', '/search/patients', '/search/patients?q=jose', { cookie: SESSIONS.acme }); // 403 (partners: no clinical access)
     await call('GET', '/search/patients', '/search/patients?q=jose', { cookie: R, headers: html }); // 406
+
+    // the clearinghouse webhook (Ch 12): signed over the raw bytes
+    const W = '/webhooks/claims';
+    const signed = (body: unknown, t = Math.floor(Date.now() / 1000)) => {
+      const rawBody = typeof body === 'string' ? body : JSON.stringify(body);
+      return { rawBody, headers: { 'x-pulsely-signature': signatureHeader(WEBHOOK_SECRET, t, Buffer.from(rawBody)) } };
+    };
+    const paid = { event_id: `evt_${randomUUID()}`, event: 'claim.status_changed', claim_id: clm, status: 'paid', paid_amount_cents: 8000, occurred_at: new Date().toISOString() };
+    await call('POST', W, W, signed(paid)); // 202
+    await call('POST', W, W, signed(paid)); // 200 duplicate
+    await call('POST', W, W, signed(paid, Math.floor(Date.now() / 1000) - 600)); // 400 stale
+    await call('POST', W, W, { rawBody: JSON.stringify(paid), headers: { 'x-pulsely-signature': 't=1,v1=00' } }); // 401
+    await call('POST', W, W, { ...signed(paid), headers: { ...signed(paid).headers, accept: 'text/html' } }); // 406
+    await call('POST', W, W, signed({ ...paid, padding: big })); // 413
+    const text = signed('status=paid');
+    await call('POST', W, W, { rawBody: text.rawBody, headers: { ...text.headers, 'content-type': 'text/plain' } }); // 415
+    await call('POST', W, W, signed({ ...paid, event_id: 'evt_unknown_claim', claim_id: '3f1c2a8e-9b7d-4c1e-8f2a-1b2c3d4e5f60' })); // 422
   });
 
   it('2b. 429 on EVERY operation when the budget is empty; 503 (fail closed) on claim submission when the limiter is down', async () => {
@@ -319,6 +341,7 @@ describe('api/openapi.yaml ⇄ the running server', () => {
       ['GET', '/orders', '/orders'],
       ['GET', '/orders/{orderId}', `/orders/${ID}`],
       ['GET', '/search/patients', '/search/patients?q=jose'],
+      ['POST', '/webhooks/claims', '/webhooks/claims'],
     ] as const) {
       const res = await call(method, template, path, { cookie: R, on: t });
       expect(res.status, `${method} ${path}`).toBe(429);
@@ -329,6 +352,7 @@ describe('api/openapi.yaml ⇄ the running server', () => {
     expect(read.headers.get('ratelimit-limit')).toBeNull(); // no budget to report
     const write = await call('POST', '/claims', '/claims', { cookie: R, on: limiterDown, body: {}, headers: { 'idempotency-key': 'limiter-down-0001' } });
     expect(write.status).toBe(503);
+    expect((await call('POST', '/webhooks/claims', '/webhooks/claims', { on: limiterDown, body: {} })).status).toBe(503); // money ingress fails closed too
   });
 
   it('3. every documented (operation, status) was observed', () => {
