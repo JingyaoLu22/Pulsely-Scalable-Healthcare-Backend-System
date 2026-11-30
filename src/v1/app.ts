@@ -79,6 +79,8 @@ import { InProcessBuckets, RateLimiter, rateLimitHeaders, type Tier } from './ra
 import { contractRouter, naiveSubmitClaim, type ResourceDeps } from './resources.js';
 import { composeServices, type AppServices } from '../modules/compose.js';
 import type { SlotStore } from '../modules/scheduling/slot-store.js';
+import { InMemoryEncounterStore, type EncounterStore } from '../modules/encounters/encounter-store.js';
+import { InMemoryPatientDirectory, type PatientDirectory } from '../modules/patients/patient-directory.js';
 import { claimsProblem } from '../modules/claims/http/problems.js';
 import { Router, type RouteMatch, type RouteMeta } from './router.js';
 
@@ -87,6 +89,10 @@ export { PANEL_MODES, type PanelMode } from './env.js';
 export interface V1Options {
   /** Ch 17: where slots and bookings live (the scheduling port). Absent: this process's memory. */
   slotStore?: SlotStore;
+  /** Ch 19: where encounters live (the encounter port). Absent: `clinical`, this process's memory. */
+  encounterStore?: EncounterStore;
+  /** Ch 19: where v1 reads patients (the directory port). Absent: `store`, v0's in-memory directory. */
+  patientDirectory?: PatientDirectory;
   /** Ch 14: the deprecated-field usage tracker, shared with the Nest controllers. Absent: a new one. */
   deprecations?: DeprecationTracker;
   /** Ch 14: the use cases, built elsewhere (the Nest container). Absent: hand-wired here (composeServices). */
@@ -204,12 +210,24 @@ export function createV1(o: V1Options): { handler: (req: IncomingMessage, res: S
   const exportMaxConcurrent = o.exportMaxConcurrent ?? 4;
   let activeExports = 0;
   const clinical = o.clinical ?? createClinicalStore();
+  const encounterStore = o.encounterStore ?? new InMemoryEncounterStore(clinical);
+  const patientDirectory = o.patientDirectory ?? new InMemoryPatientDirectory(o.store);
   const deps: ResourceDeps = {
     store: o.store,
     clinical,
     idempotency: o.idempotency ?? new IdempotencyStore(),
     // Ch 14: the use cases, hand-wired (the Nest service builds the same graph with a container)
-    services: o.services ?? composeServices({ store: o.store, clinical, clearinghouse: o.clearinghouse ?? createClearinghouse(), log: o.log, ...(o.slotStore ? { slots: o.slotStore } : {}) }),
+    services:
+      o.services ??
+      composeServices({
+        store: o.store,
+        clinical,
+        clearinghouse: o.clearinghouse ?? createClearinghouse(),
+        log: o.log,
+        ...(o.slotStore ? { slots: o.slotStore } : {}),
+        encounterStore: encounterStore,
+        patientDirectory: patientDirectory,
+      }),
     cursors: o.cursors ?? CursorCodec.ephemeral(),
     deprecations: o.deprecations ?? new DeprecationTracker(),
     webhooks: undefined,
@@ -239,8 +257,8 @@ export function createV1(o: V1Options): { handler: (req: IncomingMessage, res: S
   const ops = opsRouter(); // no autoHead: a HEAD on /exports would run a whole DB cursor for nothing
   const graphql = createGraphqlHandler(
     {
-      store: o.store,
-      clinical: deps.clinical,
+      patients: patientDirectory,
+      encounters: encounterStore,
       orders: o.orders,
       maxBodyBytes: o.maxBodyBytes,
       // cost is work (ADR-011 b): GraphQL charges by measured complexity, from the read budget

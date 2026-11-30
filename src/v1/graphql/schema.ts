@@ -102,7 +102,7 @@ export class GraphqlRequestContext {
 export function batchedLoaders(actor: Actor, repos: Repos): Loaders {
   return {
     patient: new DataLoader<string, PatientNode | null>(async (ids) =>
-      repos.patients.findByIds(ids).map((p, i) => (p && actor.careTeam.has(ids[i] ?? '') ? new PatientNode(p) : null)),
+      (await repos.patients.findByIds(ids)).map((p, i) => (p && actor.careTeam.has(ids[i] ?? '') ? new PatientNode(p) : null)),
     ),
     labOrder: new DataLoader<string, LabOrderNode | null>(async (ids) => {
       if (!repos.orders) throw new ProblemError('upstream-unavailable', 'the orders service is not configured');
@@ -113,7 +113,7 @@ export function batchedLoaders(actor: Actor, repos: Repos): Loaders {
       });
     }),
     upcomingByPatient: new DataLoader<string, Encounter[]>(async (ids) => {
-      const byPatient = repos.encounters.upcomingForPatients(ids, MAX_FIRST);
+      const byPatient = await repos.encounters.upcomingForPatients(ids, MAX_FIRST);
       return ids.map((id) => (actor.careTeam.has(id) ? (byPatient.get(id) ?? []) : []));
     }),
   };
@@ -124,7 +124,7 @@ export function unbatchedLoaders(actor: Actor, repos: Repos): Loaders {
   return {
     patient: {
       load: async (id) => {
-        const p = repos.patients.findById(id);
+        const p = await repos.patients.findById(id);
         return p && actor.careTeam.has(id) ? new PatientNode(p) : null;
       },
     },
@@ -135,7 +135,7 @@ export function unbatchedLoaders(actor: Actor, repos: Repos): Loaders {
         return o && actor.careTeam.has(o.patientId ?? '') ? new LabOrderNode(o) : null;
       },
     },
-    upcomingByPatient: { load: async (id) => (actor.careTeam.has(id) ? (repos.encounters.upcomingForPatients([id], MAX_FIRST).get(id) ?? []) : []) },
+    upcomingByPatient: { load: async (id) => (actor.careTeam.has(id) ? ((await repos.encounters.upcomingForPatients([id], MAX_FIRST)).get(id) ?? []) : []) },
   };
 }
 
@@ -164,9 +164,9 @@ const firstOf = (args: Record<string, unknown>, def: number): number => {
 type Resolver = (source: unknown, args: Record<string, unknown>, context: unknown) => unknown;
 const RESOLVERS: Record<string, Record<string, Resolver>> = {
   Query: {
-    worklist: (_s, args, c) => {
+    worklist: async (_s, args, c) => {
       const ctx = ctxOf(c);
-      return ctx.repos.encounters.worklist(ctx.actor.careTeam, firstOf(args, 20)).map((e) => new EncounterNode(e));
+      return (await ctx.repos.encounters.worklist(ctx.actor.careTeam, firstOf(args, 20))).map((e) => new EncounterNode(e));
     },
     patient: (_s, args, c) => (typeof args.id === 'string' ? ctxOf(c).loaders.patient.load(args.id) : null),
   },

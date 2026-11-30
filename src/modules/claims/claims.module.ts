@@ -57,7 +57,7 @@ export class ClaimsController {
   @Route('GET', '/claims', { cost: 2 })
   @Roles('clinician')
   async list(@Clinician() actor: Actor, @ValidQuery(ClaimList) q: z.output<typeof ClaimList>, @Req() req: IncomingMessage, @Res() res: ServerResponse): Promise<void> {
-    const encounter = this.encounters.visible(actor, q.encounterId);
+    const encounter = await this.encounters.visible(actor, q.encounterId);
     const rows = await this.claims.forEncounter(encounter.id);
     sendJson(res, 200, pageOf(this.cursors, pageRequest(req, q), rows, { name: q.sort, spec: CLAIM_SORTS[q.sort] }, { encounterId: encounter.id }, subjectOf(actor), toClaimResponse), NO_STORE);
   }

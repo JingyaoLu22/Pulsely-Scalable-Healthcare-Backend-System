@@ -125,6 +125,22 @@ distributed (V) → secured and operable (VI) → shipped (VII) → capstone (VI
 - **Carried in (Ch 17, ADR-016/017):** move patients (all reads) and encounters to Postgres behind their ports, with index choices from EXPLAIN; lock/MVCC monitoring (`pg_locks`, `pg_stat_activity`, bloat).
 - **Carried in (Ch 18, `INDEX_PREDICTIONS.md`):** adopt the confirmed predictions as migrations: `encounters (provider_id, signed_at DESC)`; `claims (patient_id, submitted_at DESC)` replacing `claims_patient_id_idx`; decide P3 (denormalized `encounter_at` + `(icd10_code, encounter_at)` vs `encounters (scheduled_for)`); MRN normalization or an expression index; a partial index for rare patient statuses; the planner's bitmap choice at 40% (cost settings); bloat baselines that expect ~70% density on `*_public_id_key` (ADR-018). The encounters adapter mints UUIDv4 public ids (replacing Ch 10's v7) and pages by `(created_at, public_id)` (ADR-018).
 - **New tech:** PgBouncer.
+- **Decided:**
+  - **The move.** Encounters and patient reads moved to Postgres behind async ports
+    (`PULSELY_CLINICAL_STORE`, keyset paging in SQL, a CAS PUT, contract 1.4.0 `?q=`).
+  - **Index choices from EXPLAIN** (ADR-019a), from the API's own top 5 under a
+    production-shaped load:
+    - the ESR composite replacing `(patient_id)`;
+    - a partial index on open encounters;
+    - a top-N-per-patient query shape;
+    - `random_page_cost=1.1`;
+    - per-table autovacuum;
+    - CONCURRENTLY migrations with `lock_timeout`.
+  - **The GIN was measured and NOT adopted** (scanned 0 times at care-team scope).
+  - **Ch 18's other predictions were not migrated:** no API query yet.
+  - **PgBouncer** in transaction mode, sized 17 (ADR-019b).
+  - **The retype exercise** was done on a legacy-feed copy.
+  - **Every chapter's labs and tests pin their schema version.**
 
 ### Ch 20: NoSQL Thinking & MongoDB
 - **Book:** worklist document modelled 3 ways; aggregation pipeline with ESR index (IXSCAN proof); dual-write PG→Mongo migration; ADRs (per-aggregate store; shard key).
@@ -136,6 +152,12 @@ distributed (V) → secured and operable (VI) → shipped (VII) → capstone (VI
 
 ### Ch 22: Search Infrastructure
 - **Book:** hand-built inverted index + TF-IDF vs BM25; OpenSearch mappings/analyzer/facets/access-scope filter; transactional outbox sync + versioned upserts + reconcile + kill-mid-batch proof; **ADR-022** PG FTS vs OpenSearch.
+- **Carried in (Ch 19, ADR-019a):**
+  - Note search (`GET /v1/encounters?q=`) is the API's top statement by total time
+    (~6 ms; `to_tsvector` recomputed per note).
+  - ADR-022 decides between a stored `tsvector` (expand-contract: a STORED generated column
+    rewrites the table) with the measured-but-unused GIN, or OpenSearch.
+  - The GIN wins only for population-wide search (79 ms vs 2.6 s).
 - **New tech:** OpenSearch.
 
 ## Part V: Distributed systems, messaging, realtime & scale
@@ -181,6 +203,11 @@ distributed (V) → secured and operable (VI) → shipped (VII) → capstone (VI
 
 ### Ch 34: Observability & Debugging
 - **Book:** pino + AsyncLocalStorage + OTel traces on encounter signing; RED/USE dashboards with chosen buckets; burn-rate alert + **ADR-034**; hash-chained HIPAA audit stream via outbox; injected-incident lab; blameless postmortem.
+- **Carried in (Ch 19):**
+  - export `src/db/vitals.ts` (long transactions, blocked sessions, dead tuples, XID age ≥ 200M) as metrics and alerts;
+  - `pg_stat_statements` regression alerting;
+  - PgBouncer `cl_waiting` / `maxwait`;
+  - note: `idx_scan` counts the planner's min/max probes, so index-usage alerts need plans (`auto_explain`), not the counter alone.
 - **New tech:** pino, OpenTelemetry, Prometheus/Grafana/Jaeger (containers).
 
 ## Part VII: Delivery (shipped)

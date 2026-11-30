@@ -2,13 +2,14 @@
  * The GraphQL resolvers' view of the backend, INSTRUMENTED (Ch 12 Ex 1: "turn on
  * query logging and count the DB hits").
  *
- * Pulsely's stores are in memory until Part IV, so every repository call is
- * logged as the SQL it stands for, and every orders-service call as the RPC it
+ * Every repository call is logged as the SQL it stands for (since Ch 19 it may BE that
+ * SQL: the ports have Postgres adapters), and every orders-service call as the RPC it
  * is. A per-request BackendLog counts them: the N+1 is read off that count
  * (and returned in the response's `extensions.backend`).
  */
-import type { Store, Patient } from '../../v0/store.js';
-import type { ClinicalStore } from '../clinical-store.js';
+import type { EncounterStore } from '../../modules/encounters/encounter-store.js';
+import type { PatientDirectory } from '../../modules/patients/patient-directory.js';
+import type { Patient } from '../../v0/store.js';
 import type { Encounter } from '../domain/encounters.js';
 import type { OrdersClient, WireOrder } from '../orders-client.js';
 
@@ -26,39 +27,31 @@ export class BackendLog {
   }
 }
 
-const UPCOMING: ReadonlySet<Encounter['status']> = new Set(['scheduled', 'arrived', 'in-progress']);
-
-export function patientRepo(store: Store, log: BackendLog) {
+export function patientRepo(directory: PatientDirectory, log: BackendLog) {
   return {
-    findById(id: string): Patient | undefined {
-      log.query(`SELECT * FROM patients WHERE id = '${id}'`);
-      return store.getPatient(id);
+    findById(id: string): Promise<Patient | undefined> {
+      log.query(`SELECT … FROM patients WHERE api_id = '${id}'`);
+      return directory.get(id);
     },
     /** ONE query for many ids: what a DataLoader batch function calls. */
-    findByIds(ids: readonly string[]): Array<Patient | undefined> {
-      log.query(`SELECT * FROM patients WHERE id = ANY($1)  -- ${ids.length} ids`);
-      return ids.map((id) => store.getPatient(id));
+    async findByIds(ids: readonly string[]): Promise<Array<Patient | undefined>> {
+      log.query(`SELECT … FROM patients WHERE api_id = ANY($1)  -- ${ids.length} ids`);
+      const found = new Map((await directory.many(ids)).map((p) => [p.id, p]));
+      return ids.map((id) => found.get(id));
     },
   };
 }
 
-export function encounterRepo(clinical: ClinicalStore, log: BackendLog) {
-  const byTime = (a: Encounter, b: Encounter) => a.scheduledFor.getTime() - b.scheduledFor.getTime() || (a.id < b.id ? -1 : 1);
+export function encounterRepo(store: EncounterStore, log: BackendLog) {
   return {
-    worklist(careTeam: ReadonlySet<string>, first: number): Encounter[] {
-      log.query(`SELECT * FROM encounters WHERE patient_id = ANY($careTeam) AND status IN (…) ORDER BY scheduled_for, id LIMIT ${first}`);
-      return clinical.listEncounters().filter((e) => careTeam.has(e.patientId) && UPCOMING.has(e.status)).sort(byTime).slice(0, first);
+    worklist(careTeam: ReadonlySet<string>, first: number): Promise<Encounter[]> {
+      log.query(`SELECT … FROM encounters WHERE patient IN ($careTeam) AND status IN (…) ORDER BY scheduled_for, id LIMIT ${first}`);
+      return store.upcoming([...careTeam], first);
     },
     /** Upcoming encounters for MANY patients in one query (the Patient.encounters loader). */
-    upcomingForPatients(patientIds: readonly string[], first: number): Map<string, Encounter[]> {
-      log.query(`SELECT * FROM encounters WHERE patient_id = ANY($1) …  -- ${patientIds.length} patients`);
-      const want = new Set(patientIds);
-      const out = new Map<string, Encounter[]>(patientIds.map((id) => [id, []]));
-      for (const e of clinical.listEncounters().filter((x) => want.has(x.patientId) && UPCOMING.has(x.status)).sort(byTime)) {
-        const list = out.get(e.patientId);
-        if (list && list.length < first) list.push(e);
-      }
-      return out;
+    upcomingForPatients(patientIds: readonly string[], first: number): Promise<Map<string, Encounter[]>> {
+      log.query(`SELECT … FROM unnest($1) CROSS JOIN LATERAL (… LIMIT ${first})  -- ${patientIds.length} patients`);
+      return store.upcomingByPatient(patientIds, first);
     },
   };
 }

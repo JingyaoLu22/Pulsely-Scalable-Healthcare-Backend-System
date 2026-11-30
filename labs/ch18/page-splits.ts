@@ -19,7 +19,7 @@
  * most recent ~10k rows (pageinspect): the index's share of the hot working set.
  */
 import type pg from 'pg';
-import { withLabSchema } from '../ch15/fixtures.js';
+import { withLabSchema, CH18_SCHEMA } from '../ch15/fixtures.js';
 import { bulkSession } from './prediction-drill.js';
 
 export const KINDS = ['bigserial', 'uuidv7', 'uuidv7mono', 'uuidv4'] as const;
@@ -215,6 +215,6 @@ if (import.meta.url === `file://${process.argv[1]}`) {
             `\n  v4 vs ${v7.kind} (same 16-byte key; only the order differs): PK ${(v4.pk.sizeMb / v7.pk.sizeMb).toFixed(2)}× the size, ${(v4.walMb / v7.walMb).toFixed(2)}× the WAL, insert rate last 10% ${v4.lastTenthRowsPerSec} vs ${v7.lastTenthRowsPerSec} rows/s, ${Math.round(v4.recent.leafPages / Math.max(1, v7.recent.leafPages))}× the leaf pages for the newest rows; REINDEX shrinks ${v7.kind} ${(v7.pk.sizeMb / v7.pkAfterReindex.sizeMb).toFixed(2)}×, v4 ${(v4.pk.sizeMb / v4.pkAfterReindex.sizeMb).toFixed(2)}×`,
           );
     },
-    { max: 2 },
+    { max: 2 , upTo: CH18_SCHEMA },
   );
 }

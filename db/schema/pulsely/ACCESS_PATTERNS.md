@@ -25,6 +25,9 @@
 | 14 | "Who viewed this patient's chart?" (compliance) | `patient_id`, period | ~100s | rare | 2 s | strong | `chart_access_audit (patient_id, accessed_at)` per partition |
 | 15 | Provider's unacknowledged alerts | `provider_id` | ~20 | high | 50 ms | strong | `alerts` partial index `WHERE acknowledged_at IS NULL` |
 | 16 | Note history: edits, amendments, co-signs of an encounter | `encounter_id` | ~5 | rare | 500 ms | strong | `encounter_note_audit (encounter_id, changed_at)` |
+| 19 | A patient's chart timeline, newest first, keyset-paged (Ch 19: the API's #1 statement by total time) | `patient_id` | 20 | **very high** | 50 ms | strong | `encounters_patient_created_idx (patient_id, created_at, public_id)` + the store's top-N shape (ADR-019a): 111 pages/call |
+| 20 | Open encounters of the care team, by schedule (the GraphQL worklist) | `patient_id` | 20 | high | 50 ms | strong | partial `encounters_open_idx … WHERE status IN (open)` (ADR-019a) |
+| 21 | Note search within the care team (`GET /v1/encounters?q=`, contract 1.4.0) | `patient_id`, terms | ≤ 20 | medium | 200 ms | strong | the timeline index + a `to_tsvector` filter; a GIN was measured and NOT adopted (unused at care-team scope, ADR-019a) |
 | 17 | A clinician's signed notes, newest first (Ch 18 drill P2) | `provider_id` | 20 | high | 50 ms | strong | **predicted** `(provider_id, signed_at DESC)`; today `(provider_id, scheduled_for)` + a sort (`INDEX_PREDICTIONS.md`; adopted in Ch 19) |
 | 18 | Encounters with a diagnosis in a date window (Ch 18 drill P3; extends #6) | `icd10_code`, period | ~500–15k | medium | 200 ms | strong | code and date are in two tables: **predicted** a denormalized `encounter_at` on the junction + `(icd10_code, encounter_at)`; decided in Ch 19 |
 

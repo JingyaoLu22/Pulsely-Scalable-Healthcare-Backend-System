@@ -10,7 +10,7 @@
  */
 import type pg from 'pg';
 import { STRATEGIES, bookNaive, isFloorRefusal, type BookArgs, type BookingOutcome, type Strategy } from '../../src/db/booking.js';
-import { withLabSchema } from '../ch15/fixtures.js';
+import { CH17_SCHEMA, withLabSchema } from '../ch15/fixtures.js';
 
 export async function setupSlots(db: pg.Pool, slots: number, patients: number): Promise<{ provider: string; patients: string[] }> {
   const provider = (await db.query<{ id: string }>("INSERT INTO providers (handle, npi, full_name) VALUES ('c-okafor', '1000000002', 'Dr. Synthetic Okafor') RETURNING id")).rows[0]?.id ?? '';
@@ -100,7 +100,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
       const withFloor = await raceOneSlot(db, s, 'naive');
       return { ex1, ex2, withFloor };
     },
-    { max: 24 },
+    { max: 24, upTo: CH17_SCHEMA },
   );
   console.log('Ch 17 Ex 1: 20 concurrent bookings of ONE open slot (the floor index dropped)\n');
   for (const r of out.ex1) console.log(`  ${r.strategy.padEnd(10)} confirmed to callers: ${String(r.confirmedToCallers).padStart(2)}   appointments: ${String(r.appointments).padStart(2)}   slot: ${r.slotStatus}   ${r.appointments === 1 ? 'PASS' : 'FAIL (double-booked)'}`);

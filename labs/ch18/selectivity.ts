@@ -14,7 +14,7 @@
  */
 import type pg from 'pg';
 import { z } from 'zod';
-import { withLabSchema } from '../ch15/fixtures.js';
+import { withLabSchema, CH18_SCHEMA } from '../ch15/fixtures.js';
 import { explain, type Explained } from './explain.js';
 import { bulkSession } from './prediction-drill.js';
 
@@ -263,6 +263,6 @@ if (import.meta.url === `file://${process.argv[1]}`) {
       console.log(`\n  G. write tax: the same 500,000-row INSERT, by number of secondary indexes (+ the PK); median of 3 runs [min–max]; WAL from EXPLAIN (WAL) for the statement`);
       for (const t of tax) console.log(`    ${String(t.secondary).padStart(2)} secondary   ${String(t.ms).padStart(6)} ms [${t.msRange.join('–')}]   ${String(t.rowsPerSec).padStart(7)} rows/s   WAL ${String(t.walMb).padStart(4)} MB   indexes ${String(t.indexMb).padStart(4)} MB   table ${t.tableMb} MB`);
     },
-    { max: 4 },
+    { max: 4 , upTo: CH18_SCHEMA },
   );
 }

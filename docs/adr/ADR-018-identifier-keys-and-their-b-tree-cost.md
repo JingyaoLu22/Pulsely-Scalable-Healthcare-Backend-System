@@ -109,8 +109,8 @@ What the measurements say:
 ## Consequences
 
 - The schema keeps its current key shape. No migration.
-- **Ch 19 owes a change:** the encounters adapter mints v4 and pages by
-  `(created_at, public_id)`. The v1 contract is unaffected: ids are `format: uuid`
+- **Done in Ch 19:** encounters mint v4 (`newEncounterId`), and the Postgres adapter pages by
+  `(created_at, public_id)` (ADR-019a). The v1 contract is unaffected: ids are `format: uuid`
   strings, and the documented order is creation order.
 - Each patient-linked table carries one deliberately "fragmented" index. Ch 19's bloat
   monitoring should expect ~65–75% leaf density on `*_public_id_key` and ~90% elsewhere.

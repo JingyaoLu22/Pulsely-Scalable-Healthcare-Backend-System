@@ -1,0 +1,478 @@
+Ch 19 Ex 1: index from EXPLAIN. 1,000,000 encounters, 50,000 patients (loaded in 21 s); 8 clients × 30 s per phase; every phase starts from the same rows (load-created ones deleted, VACUUM)
+
+=== A. BEFORE: schema at 0009_encounters_for_the_api, the first query shape (join every candidate row, then sort, then LIMIT)  [random_page_cost 4, shape joinAll] ===
+  load: 34141 requests in 30 s (1138 req/s); errors: {}
+    care-team list (oldest)    n   3453  p50    7.79 ms  p95   12.56 ms
+    create encounter           n   1718  p50    3.87 ms  p95    6.34 ms
+    encounter by id            n   5063  p50    2.48 ms  p95    4.32 ms
+    graphql worklist           n   2787  p50       6 ms  p95     9.5 ms
+    note search                n   1703  p50   14.58 ms  p95    20.5 ms
+    patient search             n    638  p50     2.3 ms  p95    4.37 ms
+    patients                   n   1715  p50    2.23 ms  p95    3.93 ms
+    sign                       n   1718  p50    3.93 ms  p95    6.36 ms
+    timeline (patient, new)    n  17064  p50     5.5 ms  p95   10.69 ms
+    timeline page 2            n   3446  p50    6.99 ms  p95   11.43 ms
+    update note                n   1718  p50    4.01 ms  p95    6.43 ms
+
+  top 5 statements by total time (pg_stat_statements):
+
+  #1  total 51836 ms · 17064 calls · mean 3.038 ms · 21 rows/call · 6382.5 pages/call
+      SELECT e.public_id::text AS id, p.api_id AS patient_id, v.handle AS provider_id, coalesce(cb.handle, v.handle) AS created_by, e.reason, e.duration_minutes, e.scheduled_for, e.note, e.status, e.created_at, e.updated_at, e.note_version, e.lab_order_id, e.signed_ …
+      EXPLAIN ANALYZE: 0.76 ms, 2506 pages; dominant node Nested Loop (0.24 ms self); worst est/actual gap ×25
+        -> Limit  est 20 / actual 21 rows; 0.75 ms; buffers 2506+0
+          -> Sort  est 20 / actual 21 rows; 0.75 ms; buffers 2506+0
+            -> Nested Loop  est 20 / actual 500 rows; 0.65 ms; buffers 2506+0
+              -> Nested Loop  est 20 / actual 500 rows; 0.41 ms; buffers 1506+0
+                -> Nested Loop  est 20 / actual 500 rows; 0.22 ms; buffers 506+0
+                  -> Index Scan using patients_api_id_key on patients  est 1 / actual 1 rows; 0 ms; buffers 3+0
+                  -> Bitmap Heap Scan on encounters  est 21 / actual 500 rows; 0.16 ms; buffers 503+0
+                    -> Bitmap Index Scan using encounters_patient_id_idx  est 21 / actual 500 rows; 0.02 ms; buffers 3+0
+                -> Index Scan using providers_pkey on providers  est 1 / actual 1 × 500 rows; 0 ms; buffers 1000+0
+              -> Index Scan using providers_pkey on providers  est 1 / actual 1 × 500 rows; 0 ms; buffers 1000+0
+
+  #2  total 20023 ms · 1703 calls · mean 11.758 ms · 21 rows/call · 3272.2 pages/call
+      SELECT e.public_id::text AS id, p.api_id AS patient_id, v.handle AS provider_id, coalesce(cb.handle, v.handle) AS created_by, e.reason, e.duration_minutes, e.scheduled_for, e.note, e.status, e.created_at, e.updated_at, e.note_version, e.lab_order_id, e.signed_ …
+      EXPLAIN ANALYZE: 12.48 ms, 4799 pages; dominant node Bitmap Heap Scan on encounters (12.05 ms self); worst est/actual gap ×135.8
+        -> Limit  est 1 / actual 21 rows; 12.47 ms; buffers 4799+0
+          -> Sort  est 1 / actual 21 rows; 12.47 ms; buffers 4799+0
+            -> Nested Loop  est 1 / actual 68 rows; 12.45 ms; buffers 4799+0
+              -> Nested Loop  est 1 / actual 68 rows; 12.41 ms; buffers 4663+0
+                -> Nested Loop  est 1 / actual 68 rows; 12.38 ms; buffers 4527+0
+                  -> Index Scan using patients_api_id_key on patients  est 2 / actual 2 rows; 0 ms; buffers 5+0
+                  -> Bitmap Heap Scan on encounters  est 1 / actual 34 × 2 rows; 12.35 ms; buffers 4522+0
+                    -> Bitmap Index Scan using encounters_patient_id_idx  est 21 / actual 2852 × 2 rows; 0.3 ms; buffers 13+0
+                -> Index Scan using providers_pkey on providers  est 1 / actual 1 × 68 rows; 0 ms; buffers 136+0
+              -> Index Scan using providers_pkey on providers  est 1 / actual 1 × 68 rows; 0 ms; buffers 136+0
+
+  #3  total 17522 ms · 3453 calls · mean 5.074 ms · 21 rows/call · 11354.3 pages/call
+      SELECT e.public_id::text AS id, p.api_id AS patient_id, v.handle AS provider_id, coalesce(cb.handle, v.handle) AS created_by, e.reason, e.duration_minutes, e.scheduled_for, e.note, e.status, e.created_at, e.updated_at, e.note_version, e.lab_order_id, e.signed_ …
+      EXPLAIN ANALYZE: 5.06 ms, 16439 pages; dominant node Bitmap Heap Scan on encounters (1.45 ms self); worst est/actual gap ×135.8
+        -> Limit  est 21 / actual 21 rows; 5.04 ms; buffers 16439+0
+          -> Sort  est 40 / actual 21 rows; 5.04 ms; buffers 16439+0
+            -> Nested Loop  est 40 / actual 2978 rows; 4.52 ms; buffers 16439+0
+              -> Nested Loop  est 40 / actual 2978 rows; 3.14 ms; buffers 10483+0
+                -> Nested Loop  est 40 / actual 2978 rows; 2.06 ms; buffers 4527+0
+                  -> Index Scan using patients_api_id_key on patients  est 2 / actual 2 rows; 0 ms; buffers 5+0
+                  -> Bitmap Heap Scan on encounters  est 21 / actual 1489 × 2 rows; 1.71 ms; buffers 4522+0
+                    -> Bitmap Index Scan using encounters_patient_id_idx  est 21 / actual 2852 × 2 rows; 0.26 ms; buffers 13+0
+                -> Index Scan using providers_pkey on providers  est 1 / actual 1 × 2978 rows; 0 ms; buffers 5956+0
+              -> Index Scan using providers_pkey on providers  est 1 / actual 1 × 2978 rows; 0 ms; buffers 5956+0
+
+  #4  total 14146 ms · 3446 calls · mean 4.105 ms · 21 rows/call · 8793.6 pages/call
+      SELECT e.public_id::text AS id, p.api_id AS patient_id, v.handle AS provider_id, coalesce(cb.handle, v.handle) AS created_by, e.reason, e.duration_minutes, e.scheduled_for, e.note, e.status, e.created_at, e.updated_at, e.note_version, e.lab_order_id, e.signed_ …
+      EXPLAIN ANALYZE: 2.28 ms, 5942 pages; dominant node Bitmap Heap Scan on encounters (1.5 ms self); worst est/actual gap ×247.8
+        -> Limit  est 19 / actual 21 rows; 2.27 ms; buffers 5942+0
+          -> Sort  est 19 / actual 21 rows; 2.26 ms; buffers 5942+0
+            -> Nested Loop  est 19 / actual 480 rows; 2.17 ms; buffers 5942+0
+              -> Nested Loop  est 19 / actual 480 rows; 1.93 ms; buffers 4982+0
+                -> Nested Loop  est 19 / actual 480 rows; 1.75 ms; buffers 4022+0
+                  -> Index Scan using patients_api_id_key on patients  est 1 / actual 1 rows; 0 ms; buffers 3+0
+                  -> Bitmap Heap Scan on encounters  est 20 / actual 480 rows; 1.71 ms; buffers 4019+0
+                    -> Bitmap Index Scan using encounters_patient_id_idx  est 21 / actual 5203 rows; 0.22 ms; buffers 10+0
+                -> Index Scan using providers_pkey on providers  est 1 / actual 1 × 480 rows; 0 ms; buffers 960+0
+              -> Index Scan using providers_pkey on providers  est 1 / actual 1 × 480 rows; 0 ms; buffers 960+0
+
+  #5  total 5142 ms · 2787 calls · mean 1.845 ms · 20 rows/call · 3125 pages/call
+      SELECT e.public_id::text AS id, p.api_id AS patient_id, v.handle AS provider_id, coalesce(cb.handle, v.handle) AS created_by, e.reason, e.duration_minutes, e.scheduled_for, e.note, e.status, e.created_at, e.updated_at, e.note_version, e.lab_order_id, e.signed_ …
+      EXPLAIN ANALYZE: 1.76 ms, 4687 pages; dominant node Bitmap Heap Scan on encounters (1.44 ms self); worst est/actual gap ×135.8
+        -> Limit  est 2 / actual 20 rows; 1.75 ms; buffers 4687+0
+          -> Sort  est 2 / actual 20 rows; 1.75 ms; buffers 4687+0
+            -> Nested Loop  est 2 / actual 40 rows; 1.74 ms; buffers 4687+0
+              -> Nested Loop  est 2 / actual 40 rows; 1.72 ms; buffers 4607+0
+                -> Nested Loop  est 2 / actual 40 rows; 1.7 ms; buffers 4527+0
+                  -> Index Scan using patients_api_id_key on patients  est 2 / actual 2 rows; 0 ms; buffers 5+0
+                  -> Bitmap Heap Scan on encounters  est 1 / actual 20 × 2 rows; 1.69 ms; buffers 4522+0
+                    -> Bitmap Index Scan using encounters_patient_id_idx  est 21 / actual 2852 × 2 rows; 0.24 ms; buffers 13+0
+                -> Index Scan using providers_pkey on providers  est 1 / actual 1 × 40 rows; 0 ms; buffers 80+0
+              -> Index Scan using providers_pkey on providers  est 1 / actual 1 × 40 rows; 0 ms; buffers 80+0
+
+  write cost: 20,000 encounter inserts 354 ms, WAL 11.3 MB (rolled back)
+  indexes on encounters:
+    encounters_patient_id_idx                      10.0 MB  btree (patient_id)
+    encounters_pkey                                22.0 MB  btree (id)
+    encounters_provider_schedule_idx               51.2 MB  btree (provider_id, scheduled_for)
+    encounters_public_id_key                       39.9 MB  btree (public_id)
+
+  migrate → applied ["0010_index_choices_from_explain"] in 1046 ms (no-transaction, CONCURRENTLY, on the loaded table)
+
+=== B. + 0010 (the indexes chosen from A), the SAME query shape: what do the indexes alone fix?  [random_page_cost 4, shape joinAll] ===
+  load: 33998 requests in 30 s (1133 req/s); errors: {}
+    care-team list (oldest)    n   3439  p50     8.2 ms  p95   12.91 ms
+    create encounter           n   1710  p50    3.82 ms  p95     6.5 ms
+    encounter by id            n   5044  p50    2.48 ms  p95    4.08 ms
+    graphql worklist           n   2777  p50    4.33 ms  p95     6.7 ms
+    note search                n   1695  p50   15.43 ms  p95   20.76 ms
+    patient search             n    631  p50    2.22 ms  p95    4.15 ms
+    patients                   n   1712  p50     2.2 ms  p95    3.91 ms
+    sign                       n   1710  p50    3.87 ms  p95    6.31 ms
+    timeline (patient, new)    n  16990  p50     5.7 ms  p95   10.98 ms
+    timeline page 2            n   3430  p50    7.31 ms  p95   11.82 ms
+    update note                n   1710  p50    3.89 ms  p95    6.46 ms
+
+  top 5 statements by total time (pg_stat_statements):
+
+  #1  total 55081 ms · 16990 calls · mean 3.242 ms · 21 rows/call · 6366.1 pages/call
+      SELECT e.public_id::text AS id, p.api_id AS patient_id, v.handle AS provider_id, coalesce(cb.handle, v.handle) AS created_by, e.reason, e.duration_minutes, e.scheduled_for, e.note, e.status, e.created_at, e.updated_at, e.note_version, e.lab_order_id, e.signed_ …
+      EXPLAIN ANALYZE: 0.76 ms, 2509 pages; dominant node Nested Loop (0.23 ms self); worst est/actual gap ×25
+        -> Limit  est 20 / actual 21 rows; 0.75 ms; buffers 2509+0
+          -> Sort  est 20 / actual 21 rows; 0.75 ms; buffers 2509+0
+            -> Nested Loop  est 20 / actual 500 rows; 0.65 ms; buffers 2509+0
+              -> Nested Loop  est 20 / actual 500 rows; 0.42 ms; buffers 1509+0
+                -> Nested Loop  est 20 / actual 500 rows; 0.24 ms; buffers 509+0
+                  -> Index Scan using patients_api_id_key on patients  est 1 / actual 1 rows; 0 ms; buffers 3+0
+                  -> Bitmap Heap Scan on encounters  est 21 / actual 500 rows; 0.17 ms; buffers 506+0
+                    -> Bitmap Index Scan using encounters_patient_created_idx  est 21 / actual 500 rows; 0.02 ms; buffers 6+0
+                -> Index Scan using providers_pkey on providers  est 1 / actual 1 × 500 rows; 0 ms; buffers 1000+0
+              -> Index Scan using providers_pkey on providers  est 1 / actual 1 × 500 rows; 0 ms; buffers 1000+0
+
+  #2  total 20977 ms · 1695 calls · mean 12.376 ms · 21 rows/call · 3154.5 pages/call
+      SELECT e.public_id::text AS id, p.api_id AS patient_id, v.handle AS provider_id, coalesce(cb.handle, v.handle) AS created_by, e.reason, e.duration_minutes, e.scheduled_for, e.note, e.status, e.created_at, e.updated_at, e.note_version, e.lab_order_id, e.signed_ …
+      EXPLAIN ANALYZE: 13.58 ms, 4487 pages; dominant node Bitmap Heap Scan on encounters (13.12 ms self); worst est/actual gap ×102.9
+        -> Limit  est 1 / actual 21 rows; 13.55 ms; buffers 4487+0
+          -> Sort  est 1 / actual 21 rows; 13.55 ms; buffers 4487+0
+            -> Nested Loop  est 1 / actual 68 rows; 13.53 ms; buffers 4487+0
+              -> Nested Loop  est 1 / actual 68 rows; 13.49 ms; buffers 4351+0
+                -> Nested Loop  est 1 / actual 68 rows; 13.45 ms; buffers 4215+0
+                  -> Index Scan using patients_api_id_key on patients  est 2 / actual 2 rows; 0 ms; buffers 5+0
+                  -> Bitmap Heap Scan on encounters  est 1 / actual 34 × 2 rows; 13.42 ms; buffers 4210+0
+                    -> Bitmap Index Scan using encounters_patient_created_idx  est 21 / actual 2160 × 2 rows; 0.3 ms; buffers 37+0
+                -> Index Scan using providers_pkey on providers  est 1 / actual 1 × 68 rows; 0 ms; buffers 136+0
+              -> Index Scan using providers_pkey on providers  est 1 / actual 1 × 68 rows; 0 ms; buffers 136+0
+
+  #3  total 18646 ms · 3439 calls · mean 5.422 ms · 21 rows/call · 11324.4 pages/call
+      SELECT e.public_id::text AS id, p.api_id AS patient_id, v.handle AS provider_id, coalesce(cb.handle, v.handle) AS created_by, e.reason, e.duration_minutes, e.scheduled_for, e.note, e.status, e.created_at, e.updated_at, e.note_version, e.lab_order_id, e.signed_ …
+      EXPLAIN ANALYZE: 4.95 ms, 16195 pages; dominant node Bitmap Heap Scan on encounters (1.36 ms self); worst est/actual gap ×102.9
+        -> Limit  est 21 / actual 21 rows; 4.93 ms; buffers 16195+0
+          -> Sort  est 40 / actual 21 rows; 4.93 ms; buffers 16195+0
+            -> Nested Loop  est 40 / actual 2995 rows; 4.43 ms; buffers 16195+0
+              -> Nested Loop  est 40 / actual 2995 rows; 3.08 ms; buffers 10205+0
+                -> Nested Loop  est 40 / actual 2995 rows; 1.99 ms; buffers 4215+0
+                  -> Index Scan using patients_api_id_key on patients  est 2 / actual 2 rows; 0 ms; buffers 5+0
+                  -> Bitmap Heap Scan on encounters  est 21 / actual 1498 × 2 rows; 1.64 ms; buffers 4210+0
+                    -> Bitmap Index Scan using encounters_patient_created_idx  est 21 / actual 2160 × 2 rows; 0.28 ms; buffers 37+0
+                -> Index Scan using providers_pkey on providers  est 1 / actual 1 × 2995 rows; 0 ms; buffers 5990+0
+              -> Index Scan using providers_pkey on providers  est 1 / actual 1 × 2995 rows; 0 ms; buffers 5990+0
+
+  #4  total 14883 ms · 3430 calls · mean 4.339 ms · 21 rows/call · 8728.2 pages/call
+      SELECT e.public_id::text AS id, p.api_id AS patient_id, v.handle AS provider_id, coalesce(cb.handle, v.handle) AS created_by, e.reason, e.duration_minutes, e.scheduled_for, e.note, e.status, e.created_at, e.updated_at, e.note_version, e.lab_order_id, e.signed_ …
+      EXPLAIN ANALYZE: 0.75 ms, 2408 pages; dominant node Nested Loop (0.23 ms self); worst est/actual gap ×25.3
+        -> Limit  est 19 / actual 21 rows; 0.74 ms; buffers 2408+0
+          -> Sort  est 19 / actual 21 rows; 0.74 ms; buffers 2408+0
+            -> Nested Loop  est 19 / actual 480 rows; 0.64 ms; buffers 2408+0
+              -> Nested Loop  est 19 / actual 480 rows; 0.41 ms; buffers 1448+0
+                -> Nested Loop  est 19 / actual 480 rows; 0.22 ms; buffers 488+0
+                  -> Index Scan using patients_api_id_key on patients  est 1 / actual 1 rows; 0 ms; buffers 3+0
+                  -> Bitmap Heap Scan on encounters  est 20 / actual 480 rows; 0.16 ms; buffers 485+0
+                    -> Bitmap Index Scan using encounters_patient_created_idx  est 20 / actual 480 rows; 0.02 ms; buffers 5+0
+                -> Index Scan using providers_pkey on providers  est 1 / actual 1 × 480 rows; 0 ms; buffers 960+0
+              -> Index Scan using providers_pkey on providers  est 1 / actual 1 × 480 rows; 0 ms; buffers 960+0
+
+  #5  total 416 ms · 2777 calls · mean 0.15 ms · 20 rows/call · 215.5 pages/call
+      SELECT e.public_id::text AS id, p.api_id AS patient_id, v.handle AS provider_id, coalesce(cb.handle, v.handle) AS created_by, e.reason, e.duration_minutes, e.scheduled_for, e.note, e.status, e.created_at, e.updated_at, e.note_version, e.lab_order_id, e.signed_ …
+      EXPLAIN ANALYZE: 0.08 ms, 211 pages; dominant node Nested Loop (0.02 ms self); worst est/actual gap ×20
+        -> Limit  est 2 / actual 20 rows; 0.06 ms; buffers 211+0
+          -> Sort  est 2 / actual 20 rows; 0.06 ms; buffers 211+0
+            -> Nested Loop  est 2 / actual 40 rows; 0.05 ms; buffers 211+0
+              -> Nested Loop  est 2 / actual 40 rows; 0.03 ms; buffers 131+0
+                -> Nested Loop  est 2 / actual 40 rows; 0.02 ms; buffers 51+0
+                  -> Index Scan using patients_api_id_key on patients  est 2 / actual 2 rows; 0 ms; buffers 5+0
+                  -> Index Scan using encounters_open_idx on encounters  est 1 / actual 20 × 2 rows; 0.01 ms; buffers 46+0
+                -> Index Scan using providers_pkey on providers  est 1 / actual 1 × 40 rows; 0 ms; buffers 80+0
+              -> Index Scan using providers_pkey on providers  est 1 / actual 1 × 40 rows; 0 ms; buffers 80+0
+
+  write cost: 20,000 encounter inserts 325 ms, WAL 12.3 MB (rolled back)
+  indexes on encounters:
+    encounters_open_idx                             2.0 MB  btree (patient_id, scheduled_for, public_id) WHERE (status = ANY (ARRAY['scheduled'::text, 'arrived'::text, 'in-progress'::text]))
+    encounters_patient_created_idx                 49.3 MB  btree (patient_id, created_at, public_id)
+    encounters_pkey                                22.5 MB  btree (id)
+    encounters_provider_schedule_idx               51.8 MB  btree (provider_id, scheduled_for)
+    encounters_public_id_key                       40.1 MB  btree (public_id)
+
+=== C. + the store's top-N shape (each patient's first n through the index, LIMIT, then join)  [random_page_cost 4, shape topN] ===
+  load: 34735 requests in 30 s (1158 req/s); errors: {}
+    care-team list (oldest)    n   3514  p50    6.49 ms  p95   10.42 ms
+    create encounter           n   1741  p50    4.68 ms  p95    8.28 ms
+    encounter by id            n   5150  p50    2.91 ms  p95    5.42 ms
+    graphql worklist           n   2839  p50    5.08 ms  p95    8.14 ms
+    note search                n   1727  p50   18.84 ms  p95    27.8 ms
+    patient search             n    651  p50    2.62 ms  p95       5 ms
+    patients                   n   1748  p50     2.6 ms  p95    4.82 ms
+    sign                       n   1741  p50    4.78 ms  p95    8.35 ms
+    timeline (patient, new)    n  17365  p50    5.12 ms  p95    9.22 ms
+    timeline page 2            n   3499  p50    6.27 ms  p95    9.91 ms
+    update note                n   1741  p50    4.88 ms  p95    8.32 ms
+
+  top 5 statements by total time (pg_stat_statements):
+
+  #1  total 32854 ms · 17365 calls · mean 1.892 ms · 21 rows/call · 1642.4 pages/call
+      SELECT x.public_id::text AS id, x.api_id AS patient_id, v.handle AS provider_id, coalesce(cb.handle, v.handle) AS created_by, x.reason, x.duration_minutes, x.scheduled_for, x.note, x.status, x.created_at, x.updated_at, x.note_version, x.lab_order_id, x.signed_ …
+      EXPLAIN ANALYZE: 0.71 ms, 523 pages; dominant node Bitmap Heap Scan on encounters (0.34 ms self); worst est/actual gap ×23.8
+        -> Sort  est 21 / actual 21 rows; 0.68 ms; buffers 523+0
+          -> Hash Join  est 21 / actual 21 rows; 0.67 ms; buffers 523+0
+            -> Seq Scan on providers  est 403 / actual 403 rows; 0.03 ms; buffers 5+0
+            -> Hash  est 21 / actual 21 rows; 0.61 ms; buffers 518+0
+              -> Hash Join  est 21 / actual 21 rows; 0.6 ms; buffers 518+0
+                -> Seq Scan on providers  est 403 / actual 403 rows; 0.03 ms; buffers 5+0
+                -> Hash  est 21 / actual 21 rows; 0.55 ms; buffers 513+0
+                  -> Subquery Scan  est 21 / actual 21 rows; 0.54 ms; buffers 513+0
+                    -> Limit  est 21 / actual 21 rows; 0.54 ms; buffers 513+0
+                      -> Sort  est 21 / actual 21 rows; 0.54 ms; buffers 513+0
+                        -> Nested Loop  est 21 / actual 21 rows; 0.53 ms; buffers 513+0
+                          -> Index Scan using patients_api_id_key on patients  est 1 / actual 1 rows; 0.01 ms; buffers 3+0
+                          -> Limit  est 21 / actual 21 rows; 0.52 ms; buffers 510+0
+                            -> Sort  est 21 / actual 21 rows; 0.52 ms; buffers 510+0
+                              -> Bitmap Heap Scan on encounters  est 21 / actual 500 rows; 0.38 ms; buffers 510+0
+                                -> Bitmap Index Scan using encounters_patient_created_idx  est 21 / actual 500 rows; 0.04 ms; buffers 10+0
+
+  #2  total 26874 ms · 1727 calls · mean 15.561 ms · 21 rows/call · 2869.8 pages/call
+      SELECT x.public_id::text AS id, x.api_id AS patient_id, v.handle AS provider_id, coalesce(cb.handle, v.handle) AS created_by, x.reason, x.duration_minutes, x.scheduled_for, x.note, x.status, x.created_at, x.updated_at, x.note_version, x.lab_order_id, x.signed_ …
+      EXPLAIN ANALYZE: 19.47 ms, 4269 pages; dominant node Bitmap Heap Scan on encounters (18.57 ms self); worst est/actual gap ×102.9
+        -> Sort  est 2 / actual 21 rows; 19.42 ms; buffers 4269+0
+          -> Hash Join  est 2 / actual 21 rows; 19.41 ms; buffers 4269+0
+            -> Seq Scan on providers  est 403 / actual 403 rows; 0.05 ms; buffers 5+0
+            -> Hash  est 2 / actual 21 rows; 19.32 ms; buffers 4264+0
+              -> Hash Join  est 2 / actual 21 rows; 19.32 ms; buffers 4264+0
+                -> Seq Scan on providers  est 403 / actual 403 rows; 0.05 ms; buffers 5+0
+                -> Hash  est 2 / actual 21 rows; 19.23 ms; buffers 4259+0
+                  -> Subquery Scan  est 2 / actual 21 rows; 19.22 ms; buffers 4259+0
+                    -> Limit  est 2 / actual 21 rows; 19.22 ms; buffers 4259+0
+                      -> Sort  est 2 / actual 21 rows; 19.22 ms; buffers 4259+0
+                        -> Nested Loop  est 2 / actual 42 rows; 19.2 ms; buffers 4259+0
+                          -> Index Scan using patients_api_id_key on patients  est 2 / actual 2 rows; 0.02 ms; buffers 5+0
+                          -> Limit  est 1 / actual 21 × 2 rows; 19.16 ms; buffers 4254+0
+                            -> Sort  est 1 / actual 21 × 2 rows; 19.16 ms; buffers 4254+0
+                              -> Bitmap Heap Scan on encounters  est 1 / actual 34 × 2 rows; 19.05 ms; buffers 4254+0
+                                -> Bitmap Index Scan using encounters_patient_created_idx  est 21 / actual 2160 × 2 rows; 0.49 ms; buffers 41+0
+
+  #3  total 10707 ms · 3514 calls · mean 3.047 ms · 21 rows/call · 2865.3 pages/call
+      SELECT x.public_id::text AS id, x.api_id AS patient_id, v.handle AS provider_id, coalesce(cb.handle, v.handle) AS created_by, x.reason, x.duration_minutes, x.scheduled_for, x.note, x.status, x.created_at, x.updated_at, x.note_version, x.lab_order_id, x.signed_ …
+      EXPLAIN ANALYZE: 3.46 ms, 4269 pages; dominant node Bitmap Heap Scan on encounters (2.27 ms self); worst est/actual gap ×102.9
+        -> Sort  est 21 / actual 21 rows; 3.43 ms; buffers 4269+0
+          -> Hash Join  est 21 / actual 21 rows; 3.43 ms; buffers 4269+0
+            -> Seq Scan on providers  est 403 / actual 403 rows; 0.03 ms; buffers 5+0
+            -> Hash  est 21 / actual 21 rows; 3.37 ms; buffers 4264+0
+              -> Hash Join  est 21 / actual 21 rows; 3.36 ms; buffers 4264+0
+                -> Seq Scan on providers  est 403 / actual 403 rows; 0.03 ms; buffers 5+0
+                -> Hash  est 21 / actual 21 rows; 3.32 ms; buffers 4259+0
+                  -> Subquery Scan  est 21 / actual 21 rows; 3.31 ms; buffers 4259+0
+                    -> Limit  est 21 / actual 21 rows; 3.31 ms; buffers 4259+0
+                      -> Sort  est 42 / actual 21 rows; 3.31 ms; buffers 4259+0
+                        -> Nested Loop  est 42 / actual 42 rows; 3.29 ms; buffers 4259+0
+                          -> Index Scan using patients_api_id_key on patients  est 2 / actual 2 rows; 0.01 ms; buffers 5+0
+                          -> Limit  est 21 / actual 21 × 2 rows; 3.28 ms; buffers 4254+0
+                            -> Sort  est 21 / actual 21 × 2 rows; 3.28 ms; buffers 4254+0
+                              -> Bitmap Heap Scan on encounters  est 21 / actual 1514 × 2 rows; 2.66 ms; buffers 4254+0
+                                -> Bitmap Index Scan using encounters_patient_created_idx  est 21 / actual 2160 × 2 rows; 0.39 ms; buffers 41+0
+
+  #4  total 9115 ms · 3499 calls · mean 2.605 ms · 21 rows/call · 2328.7 pages/call
+      SELECT x.public_id::text AS id, x.api_id AS patient_id, v.handle AS provider_id, coalesce(cb.handle, v.handle) AS created_by, x.reason, x.duration_minutes, x.scheduled_for, x.note, x.status, x.created_at, x.updated_at, x.note_version, x.lab_order_id, x.signed_ …
+      EXPLAIN ANALYZE: 0.55 ms, 499 pages; dominant node Bitmap Heap Scan on encounters (0.23 ms self); worst est/actual gap ×24.1
+        -> Sort  est 20 / actual 21 rows; 0.52 ms; buffers 499+0
+          -> Hash Join  est 20 / actual 21 rows; 0.52 ms; buffers 499+0
+            -> Seq Scan on providers  est 403 / actual 403 rows; 0.03 ms; buffers 5+0
+            -> Hash  est 20 / actual 21 rows; 0.46 ms; buffers 494+0
+              -> Hash Join  est 20 / actual 21 rows; 0.45 ms; buffers 494+0
+                -> Seq Scan on providers  est 403 / actual 403 rows; 0.03 ms; buffers 5+0
+                -> Hash  est 20 / actual 21 rows; 0.41 ms; buffers 489+0
+                  -> Subquery Scan  est 20 / actual 21 rows; 0.4 ms; buffers 489+0
+                    -> Limit  est 20 / actual 21 rows; 0.4 ms; buffers 489+0
+                      -> Sort  est 20 / actual 21 rows; 0.4 ms; buffers 489+0
+                        -> Nested Loop  est 20 / actual 21 rows; 0.39 ms; buffers 489+0
+                          -> Index Scan using patients_api_id_key on patients  est 1 / actual 1 rows; 0 ms; buffers 3+0
+                          -> Limit  est 20 / actual 21 rows; 0.38 ms; buffers 486+0
+                            -> Sort  est 20 / actual 21 rows; 0.38 ms; buffers 486+0
+                              -> Bitmap Heap Scan on encounters  est 20 / actual 481 rows; 0.26 ms; buffers 486+0
+                                -> Bitmap Index Scan using encounters_patient_created_idx  est 20 / actual 481 rows; 0.03 ms; buffers 5+0
+
+  #5  total 528 ms · 3482 calls · mean 0.152 ms · 1 rows/call · 28.5 pages/call
+      UPDATE encounters e SET reason = $3, duration_minutes = $4, scheduled_for = $5, note = $6, status = $7, note_version = $8, signed_at = $9::timestamptz, signed_by = CASE WHEN $9::timestamptz IS NULL THEN $11 ELSE e.provider_id END, updated_at = $10 WHERE e.publ …
+      EXPLAIN ANALYZE: 0.01 ms, 4 pages; dominant node Index Scan using encounters_public_id_key on encounters (0.01 ms self); worst est/actual gap ×1
+        -> ModifyTable on encounters  est 0 / actual 0 rows; 0.01 ms; buffers 4+0
+          -> Index Scan using encounters_public_id_key on encounters  est 1 / actual 0 rows; 0.01 ms; buffers 4+0
+
+  write cost: 20,000 encounter inserts 373 ms, WAL 12.2 MB (rolled back)
+  indexes on encounters:
+    encounters_open_idx                             2.0 MB  btree (patient_id, scheduled_for, public_id) WHERE (status = ANY (ARRAY['scheduled'::text, 'arrived'::text, 'in-progress'::text]))
+    encounters_patient_created_idx                 51.1 MB  btree (patient_id, created_at, public_id)
+    encounters_pkey                                22.5 MB  btree (id)
+    encounters_provider_schedule_idx               51.8 MB  btree (provider_id, scheduled_for)
+    encounters_public_id_key                       40.1 MB  btree (public_id)
+
+=== D. + random_page_cost 1.1 (the lab is SSD): the shipped configuration  [random_page_cost 1.1, shape topN] ===
+  load: 45851 requests in 30 s (1528 req/s); errors: {}
+    care-team list (oldest)    n   4612  p50    3.86 ms  p95    5.96 ms
+    create encounter           n   2279  p50    4.83 ms  p95    7.53 ms
+    encounter by id            n   6879  p50    3.24 ms  p95    5.22 ms
+    graphql worklist           n   3707  p50     5.3 ms  p95    7.84 ms
+    note search                n   2317  p50    9.92 ms  p95   12.88 ms
+    patient search             n    887  p50    2.97 ms  p95    4.85 ms
+    patients                   n   2299  p50    2.81 ms  p95    4.71 ms
+    sign                       n   2279  p50    4.87 ms  p95    7.59 ms
+    timeline (patient, new)    n  22871  p50    3.78 ms  p95     5.9 ms
+    timeline page 2            n   4548  p50    3.96 ms  p95    6.04 ms
+    update note                n   2279  p50    4.99 ms  p95     7.7 ms
+
+  top 5 statements by total time (pg_stat_statements):
+
+  #1  total 14101 ms · 2317 calls · mean 6.086 ms · 21 rows/call · 565.4 pages/call
+      SELECT x.public_id::text AS id, x.api_id AS patient_id, v.handle AS provider_id, coalesce(cb.handle, v.handle) AS created_by, x.reason, x.duration_minutes, x.scheduled_for, x.note, x.status, x.created_at, x.updated_at, x.note_version, x.lab_order_id, x.signed_ …
+      EXPLAIN ANALYZE: 5.33 ms, 636 pages; dominant node Index Scan using encounters_patient_created_idx on encounters (5.24 ms self); worst est/actual gap ×21
+        -> Nested Loop  est 2 / actual 21 rows; 5.31 ms; buffers 636+0
+          -> Nested Loop  est 2 / actual 21 rows; 5.29 ms; buffers 594+0
+            -> Limit  est 2 / actual 21 rows; 5.28 ms; buffers 552+0
+              -> Sort  est 2 / actual 21 rows; 5.27 ms; buffers 552+0
+                -> Nested Loop  est 2 / actual 42 rows; 5.26 ms; buffers 552+0
+                  -> Index Scan using patients_api_id_key on patients  est 2 / actual 2 rows; 0.01 ms; buffers 5+0
+                  -> Limit  est 1 / actual 21 × 2 rows; 5.24 ms; buffers 547+0
+                    -> Index Scan using encounters_patient_created_idx on encounters  est 1 / actual 21 × 2 rows; 5.24 ms; buffers 547+0
+            -> Index Scan using providers_pkey on providers  est 1 / actual 1 × 21 rows; 0.02 ms; buffers 42+0
+          -> Index Scan using providers_pkey on providers  est 1 / actual 1 × 21 rows; 0 ms; buffers 42+0
+
+  #2  total 2525 ms · 22871 calls · mean 0.11 ms · 21 rows/call · 111.3 pages/call
+      SELECT x.public_id::text AS id, x.api_id AS patient_id, v.handle AS provider_id, coalesce(cb.handle, v.handle) AS created_by, x.reason, x.duration_minutes, x.scheduled_for, x.note, x.status, x.created_at, x.updated_at, x.note_version, x.lab_order_id, x.signed_ …
+      EXPLAIN ANALYZE: 0.09 ms, 111 pages; dominant node Nested Loop (0.02 ms self); worst est/actual gap ×1
+        -> Nested Loop  est 21 / actual 21 rows; 0.07 ms; buffers 111+0
+          -> Nested Loop  est 21 / actual 21 rows; 0.05 ms; buffers 69+0
+            -> Limit  est 21 / actual 21 rows; 0.04 ms; buffers 27+0
+              -> Sort  est 21 / actual 21 rows; 0.03 ms; buffers 27+0
+                -> Nested Loop  est 21 / actual 21 rows; 0.02 ms; buffers 27+0
+                  -> Index Scan using patients_api_id_key on patients  est 1 / actual 1 rows; 0 ms; buffers 3+0
+                  -> Limit  est 21 / actual 21 rows; 0.02 ms; buffers 24+0
+                    -> Index Scan using encounters_patient_created_idx on encounters  est 21 / actual 21 rows; 0.01 ms; buffers 24+0
+            -> Index Scan using providers_pkey on providers  est 1 / actual 1 × 21 rows; 0 ms; buffers 42+0
+          -> Index Scan using providers_pkey on providers  est 1 / actual 1 × 21 rows; 0 ms; buffers 42+0
+
+  #3  total 654 ms · 4612 calls · mean 0.142 ms · 21 rows/call · 138 pages/call
+      SELECT x.public_id::text AS id, x.api_id AS patient_id, v.handle AS provider_id, coalesce(cb.handle, v.handle) AS created_by, x.reason, x.duration_minutes, x.scheduled_for, x.note, x.status, x.created_at, x.updated_at, x.note_version, x.lab_order_id, x.signed_ …
+      EXPLAIN ANALYZE: 0.1 ms, 138 pages; dominant node Index Scan using encounters_patient_created_idx on encounters (0.02 ms self); worst est/actual gap ×2
+        -> Nested Loop  est 21 / actual 21 rows; 0.09 ms; buffers 138+0
+          -> Nested Loop  est 21 / actual 21 rows; 0.07 ms; buffers 96+0
+            -> Limit  est 21 / actual 21 rows; 0.05 ms; buffers 54+0
+              -> Sort  est 42 / actual 21 rows; 0.05 ms; buffers 54+0
+                -> Nested Loop  est 42 / actual 42 rows; 0.04 ms; buffers 54+0
+                  -> Index Scan using patients_api_id_key on patients  est 2 / actual 2 rows; 0 ms; buffers 5+0
+                  -> Limit  est 21 / actual 21 × 2 rows; 0.03 ms; buffers 49+0
+                    -> Index Scan using encounters_patient_created_idx on encounters  est 21 / actual 21 × 2 rows; 0.02 ms; buffers 49+0
+            -> Index Scan using providers_pkey on providers  est 1 / actual 1 × 21 rows; 0 ms; buffers 42+0
+          -> Index Scan using providers_pkey on providers  est 1 / actual 1 × 21 rows; 0 ms; buffers 42+0
+
+  #4  total 537 ms · 4558 calls · mean 0.118 ms · 1 rows/call · 27.1 pages/call
+      UPDATE encounters e SET reason = $3, duration_minutes = $4, scheduled_for = $5, note = $6, status = $7, note_version = $8, signed_at = $9::timestamptz, signed_by = CASE WHEN $9::timestamptz IS NULL THEN $11 ELSE e.provider_id END, updated_at = $10 WHERE e.publ …
+      EXPLAIN ANALYZE: 0.01 ms, 4 pages; dominant node Index Scan using encounters_public_id_key on encounters (0.01 ms self); worst est/actual gap ×1
+        -> ModifyTable on encounters  est 0 / actual 0 rows; 0.01 ms; buffers 4+0
+          -> Index Scan using encounters_public_id_key on encounters  est 1 / actual 0 rows; 0.01 ms; buffers 4+0
+
+  #5  total 515 ms · 3707 calls · mean 0.139 ms · 20 rows/call · 131.8 pages/call
+      SELECT x.public_id::text AS id, x.api_id AS patient_id, v.handle AS provider_id, coalesce(cb.handle, v.handle) AS created_by, x.reason, x.duration_minutes, x.scheduled_for, x.note, x.status, x.created_at, x.updated_at, x.note_version, x.lab_order_id, x.signed_ …
+      EXPLAIN ANALYZE: 0.11 ms, 130 pages; dominant node Index Scan using encounters_open_idx on encounters (0.03 ms self); worst est/actual gap ×20
+        -> Nested Loop  est 2 / actual 20 rows; 0.09 ms; buffers 130+0
+          -> Nested Loop  est 2 / actual 20 rows; 0.08 ms; buffers 90+0
+            -> Limit  est 2 / actual 20 rows; 0.06 ms; buffers 50+0
+              -> Sort  est 2 / actual 20 rows; 0.06 ms; buffers 50+0
+                -> Nested Loop  est 2 / actual 39 rows; 0.04 ms; buffers 50+0
+                  -> Index Scan using patients_api_id_key on patients  est 2 / actual 2 rows; 0.01 ms; buffers 5+0
+                  -> Limit  est 1 / actual 20 × 2 rows; 0.03 ms; buffers 45+0
+                    -> Index Scan using encounters_open_idx on encounters  est 1 / actual 20 × 2 rows; 0.03 ms; buffers 45+0
+            -> Index Scan using providers_pkey on providers  est 1 / actual 1 × 20 rows; 0 ms; buffers 40+0
+          -> Index Scan using providers_pkey on providers  est 1 / actual 1 × 20 rows; 0 ms; buffers 40+0
+
+  write cost: 20,000 encounter inserts 428 ms, WAL 12.3 MB (rolled back)
+  indexes on encounters:
+    encounters_open_idx                             2.0 MB  btree (patient_id, scheduled_for, public_id) WHERE (status = ANY (ARRAY['scheduled'::text, 'arrived'::text, 'in-progress'::text]))
+    encounters_patient_created_idx                 51.1 MB  btree (patient_id, created_at, public_id)
+    encounters_pkey                                22.5 MB  btree (id)
+    encounters_provider_schedule_idx               51.8 MB  btree (provider_id, scheduled_for)
+    encounters_public_id_key                       40.2 MB  btree (public_id)
+
+  index scans after D (pg_stat_user_indexes, cumulative): [{"name":"encounters_open_idx","scans":"21222"},{"name":"encounters_patient_created_idx","scans":"248236"},{"name":"encounters_pkey","scans":"0"},{"name":"encounters_provider_schedule_idx","scans":"214924"},{"name":"encounters_public_id_key","scans":"59585"}]
+
+=== E. D + a GIN index on to_tsvector(note) (the book's third index): is it used?  [random_page_cost 1.1, shape topN] ===
+  load: 45965 requests in 30 s (1532 req/s); errors: {}
+    care-team list (oldest)    n   4624  p50    3.86 ms  p95    5.79 ms
+    create encounter           n   2280  p50    4.79 ms  p95    7.26 ms
+    encounter by id            n   6901  p50    3.23 ms  p95    5.19 ms
+    graphql worklist           n   3717  p50    5.22 ms  p95    7.79 ms
+    note search                n   2321  p50    9.86 ms  p95   12.82 ms
+    patient search             n    889  p50    2.94 ms  p95    4.52 ms
+    patients                   n   2300  p50    2.83 ms  p95    4.61 ms
+    sign                       n   2280  p50     4.9 ms  p95    7.39 ms
+    timeline (patient, new)    n  22933  p50    3.77 ms  p95    5.74 ms
+    timeline page 2            n   4556  p50    3.95 ms  p95    6.02 ms
+    update note                n   2280  p50    4.95 ms  p95    7.58 ms
+
+  top 5 statements by total time (pg_stat_statements):
+
+  #1  total 14183 ms · 2321 calls · mean 6.111 ms · 21 rows/call · 565.4 pages/call
+      SELECT x.public_id::text AS id, x.api_id AS patient_id, v.handle AS provider_id, coalesce(cb.handle, v.handle) AS created_by, x.reason, x.duration_minutes, x.scheduled_for, x.note, x.status, x.created_at, x.updated_at, x.note_version, x.lab_order_id, x.signed_ …
+      EXPLAIN ANALYZE: 4.85 ms, 636 pages; dominant node Index Scan using encounters_patient_created_idx on encounters (4.77 ms self); worst est/actual gap ×10.5
+        -> Nested Loop  est 4 / actual 21 rows; 4.84 ms; buffers 636+0
+          -> Nested Loop  est 4 / actual 21 rows; 4.82 ms; buffers 594+0
+            -> Limit  est 4 / actual 21 rows; 4.8 ms; buffers 552+0
+              -> Sort  est 4 / actual 21 rows; 4.8 ms; buffers 552+0
+                -> Nested Loop  est 4 / actual 42 rows; 4.78 ms; buffers 552+0
+                  -> Index Scan using patients_api_id_key on patients  est 2 / actual 2 rows; 0.01 ms; buffers 5+0
+                  -> Limit  est 2 / actual 21 × 2 rows; 4.77 ms; buffers 547+0
+                    -> Index Scan using encounters_patient_created_idx on encounters  est 2 / actual 21 × 2 rows; 4.77 ms; buffers 547+0
+            -> Index Scan using providers_pkey on providers  est 1 / actual 1 × 21 rows; 0 ms; buffers 42+0
+          -> Index Scan using providers_pkey on providers  est 1 / actual 1 × 21 rows; 0 ms; buffers 42+0
+
+  #2  total 2537 ms · 22933 calls · mean 0.111 ms · 21 rows/call · 111.4 pages/call
+      SELECT x.public_id::text AS id, x.api_id AS patient_id, v.handle AS provider_id, coalesce(cb.handle, v.handle) AS created_by, x.reason, x.duration_minutes, x.scheduled_for, x.note, x.status, x.created_at, x.updated_at, x.note_version, x.lab_order_id, x.signed_ …
+      EXPLAIN ANALYZE: 0.08 ms, 111 pages; dominant node Nested Loop (0.02 ms self); worst est/actual gap ×1.1
+        -> Nested Loop  est 20 / actual 21 rows; 0.06 ms; buffers 111+0
+          -> Nested Loop  est 20 / actual 21 rows; 0.05 ms; buffers 69+0
+            -> Limit  est 20 / actual 21 rows; 0.03 ms; buffers 27+0
+              -> Sort  est 20 / actual 21 rows; 0.03 ms; buffers 27+0
+                -> Nested Loop  est 20 / actual 21 rows; 0.02 ms; buffers 27+0
+                  -> Index Scan using patients_api_id_key on patients  est 1 / actual 1 rows; 0 ms; buffers 3+0
+                  -> Limit  est 20 / actual 21 rows; 0.02 ms; buffers 24+0
+                    -> Index Scan using encounters_patient_created_idx on encounters  est 20 / actual 21 rows; 0.01 ms; buffers 24+0
+            -> Index Scan using providers_pkey on providers  est 1 / actual 1 × 21 rows; 0 ms; buffers 42+0
+          -> Index Scan using providers_pkey on providers  est 1 / actual 1 × 21 rows; 0 ms; buffers 42+0
+
+  #3  total 664 ms · 4560 calls · mean 0.146 ms · 1 rows/call · 30 pages/call
+      UPDATE encounters e SET reason = $3, duration_minutes = $4, scheduled_for = $5, note = $6, status = $7, note_version = $8, signed_at = $9::timestamptz, signed_by = CASE WHEN $9::timestamptz IS NULL THEN $11 ELSE e.provider_id END, updated_at = $10 WHERE e.publ …
+      EXPLAIN ANALYZE: 0.01 ms, 4 pages; dominant node Index Scan using encounters_public_id_key on encounters (0.01 ms self); worst est/actual gap ×1
+        -> ModifyTable on encounters  est 0 / actual 0 rows; 0.01 ms; buffers 4+0
+          -> Index Scan using encounters_public_id_key on encounters  est 1 / actual 0 rows; 0.01 ms; buffers 4+0
+
+  #4  total 661 ms · 4624 calls · mean 0.143 ms · 21 rows/call · 138 pages/call
+      SELECT x.public_id::text AS id, x.api_id AS patient_id, v.handle AS provider_id, coalesce(cb.handle, v.handle) AS created_by, x.reason, x.duration_minutes, x.scheduled_for, x.note, x.status, x.created_at, x.updated_at, x.note_version, x.lab_order_id, x.signed_ …
+      EXPLAIN ANALYZE: 0.11 ms, 138 pages; dominant node Index Scan using encounters_patient_created_idx on encounters (0.04 ms self); worst est/actual gap ×1.9
+        -> Nested Loop  est 21 / actual 21 rows; 0.1 ms; buffers 138+0
+          -> Nested Loop  est 21 / actual 21 rows; 0.08 ms; buffers 96+0
+            -> Limit  est 21 / actual 21 rows; 0.07 ms; buffers 54+0
+              -> Sort  est 40 / actual 21 rows; 0.06 ms; buffers 54+0
+                -> Nested Loop  est 40 / actual 42 rows; 0.05 ms; buffers 54+0
+                  -> Index Scan using patients_api_id_key on patients  est 2 / actual 2 rows; 0 ms; buffers 5+0
+                  -> Limit  est 20 / actual 21 × 2 rows; 0.04 ms; buffers 49+0
+                    -> Index Scan using encounters_patient_created_idx on encounters  est 20 / actual 21 × 2 rows; 0.04 ms; buffers 49+0
+            -> Index Scan using providers_pkey on providers  est 1 / actual 1 × 21 rows; 0 ms; buffers 42+0
+          -> Index Scan using providers_pkey on providers  est 1 / actual 1 × 21 rows; 0 ms; buffers 42+0
+
+  #5  total 527 ms · 4556 calls · mean 0.116 ms · 21 rows/call · 111.2 pages/call
+      SELECT x.public_id::text AS id, x.api_id AS patient_id, v.handle AS provider_id, coalesce(cb.handle, v.handle) AS created_by, x.reason, x.duration_minutes, x.scheduled_for, x.note, x.status, x.created_at, x.updated_at, x.note_version, x.lab_order_id, x.signed_ …
+      EXPLAIN ANALYZE: 0.08 ms, 111 pages; dominant node Nested Loop (0.02 ms self); worst est/actual gap ×1.1
+        -> Nested Loop  est 20 / actual 21 rows; 0.06 ms; buffers 111+0
+          -> Nested Loop  est 20 / actual 21 rows; 0.05 ms; buffers 69+0
+            -> Limit  est 20 / actual 21 rows; 0.03 ms; buffers 27+0
+              -> Sort  est 20 / actual 21 rows; 0.03 ms; buffers 27+0
+                -> Nested Loop  est 20 / actual 21 rows; 0.02 ms; buffers 27+0
+                  -> Index Scan using patients_api_id_key on patients  est 1 / actual 1 rows; 0 ms; buffers 3+0
+                  -> Limit  est 20 / actual 21 rows; 0.02 ms; buffers 24+0
+                    -> Index Scan using encounters_patient_created_idx on encounters  est 20 / actual 21 rows; 0.02 ms; buffers 24+0
+            -> Index Scan using providers_pkey on providers  est 1 / actual 1 × 21 rows; 0 ms; buffers 42+0
+          -> Index Scan using providers_pkey on providers  est 1 / actual 1 × 21 rows; 0 ms; buffers 42+0
+
+  write cost: 20,000 encounter inserts 801 ms, WAL 18.7 MB (rolled back)
+  indexes on encounters:
+    encounters_note_search_idx                     16.9 MB  gin (to_tsvector('english'::regconfig, note))
+    encounters_open_idx                             2.0 MB  btree (patient_id, scheduled_for, public_id) WHERE (status = ANY (ARRAY['scheduled'::text, 'arrived'::text, 'in-progress'::text]))
+    encounters_patient_created_idx                 51.1 MB  btree (patient_id, created_at, public_id)
+    encounters_pkey                                22.5 MB  btree (id)
+    encounters_provider_schedule_idx               51.8 MB  btree (provider_id, scheduled_for)
+    encounters_public_id_key                       40.3 MB  btree (public_id)
+
+  E. scans during the E load, per index: encounters_note_search_idx +0, encounters_open_idx +8156, encounters_patient_created_idx +70518, encounters_pkey +0, encounters_provider_schedule_idx +25206, encounters_public_id_key +17638
+  E. whole-table search, planner (GIN): 78.7 ms, 28635 pages; dominant Bitmap Heap Scan on encounters (209.55 ms self)
+  E. whole-table search, no bitmap (seq scan): 2606.79 ms, 32529 pages; dominant Seq Scan on encounters (7765.09 ms self)

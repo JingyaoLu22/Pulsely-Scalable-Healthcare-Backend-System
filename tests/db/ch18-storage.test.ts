@@ -4,7 +4,7 @@
  * The labs themselves (labs/ch18/*.ts) produce the full-scale evidence.
  */
 import { describe, expect, it } from 'vitest';
-import { labAvailable, withLabSchema } from '../../labs/ch15/fixtures.js';
+import { CH18_SCHEMA, labAvailable, withLabSchema } from '../../labs/ch15/fixtures.js';
 import { loadDrill, runDrill, type Step } from '../../labs/ch18/prediction-drill.js';
 import { loadObservations, Q, COMMON, RARE, LAST_WEEK, LAST_DAY, selectivity, writeTax } from '../../labs/ch18/selectivity.js';
 import { insertRun, setupSplits } from '../../labs/ch18/page-splits.js';
@@ -67,7 +67,7 @@ describe.skipIf(!available)('Ch 18 on the lab Postgres', () => {
         expect(seq.scans).toEqual(['Seq Scan on patients']);
         expect(forcedIndex.pages).toBeGreaterThan(seq.pages * 10);
       },
-      { max: 4 },
+      { max: 4, upTo: CH18_SCHEMA },
     );
   }, 120_000);
 
@@ -104,7 +104,7 @@ describe.skipIf(!available)('Ch 18 on the lab Postgres', () => {
         expect(tax[3]?.walMb ?? 0).toBeGreaterThan((tax[0]?.walMb ?? 0) * 2);
         expect(tax[3]?.indexMb ?? 0).toBeGreaterThan((tax[0]?.indexMb ?? 0) * 4);
       },
-      { max: 4 },
+      { max: 4, upTo: CH18_SCHEMA },
     );
   }, 180_000);
 
@@ -123,7 +123,7 @@ describe.skipIf(!available)('Ch 18 on the lab Postgres', () => {
         expect(v4.recent.leafPages).toBeGreaterThan(mono.recent.leafPages * 10);
         expect(Math.abs(v4.pkAfterReindex.sizeMb - mono.pkAfterReindex.sizeMb)).toBeLessThan(0.5); // same keys, packed: the extra was splits
       },
-      { max: 2 },
+      { max: 2, upTo: CH18_SCHEMA },
     );
   }, 120_000);
 });

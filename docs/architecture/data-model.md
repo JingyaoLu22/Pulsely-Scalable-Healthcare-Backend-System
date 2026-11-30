@@ -101,4 +101,6 @@ with `accepted`, units, an encounter link) are reconciled here:
 - **units:** on line items.
 - **encounter link:** `claims.encounter_id`.
 
-The API still runs on the in-memory stores. ADR-016 schedules each aggregate's move.
+The API's scheduling (Ch 17) and encounters + patient reads (Ch 19) run on Postgres behind
+their ports when configured (`PULSELY_SCHEDULING_STORE`, `PULSELY_CLINICAL_STORE`); the
+rest is still in memory. ADR-016 schedules each aggregate's move.

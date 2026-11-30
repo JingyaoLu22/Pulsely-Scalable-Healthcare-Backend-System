@@ -1,0 +1,22 @@
+Ch 19 Ex 2: pool and prove it. Postgres max_connections 100 (3 reserved for superusers); 12 pods × a 20-connection pool = 240 connections wanted; 15 s per run
+  pool sizing (ADR-019b): lab VM 8 CPUs, one SSD volume → (cores × 2) + effective spindles = (8 × 2) + 1 = 17 → default_pool_size 17, reserve 3, max_db_connections 20
+
+  A. straight at Postgres (no pooler):
+    52360 transactions ok, 3491/s, p50 19.3 ms, p99 125.7 ms; errors {"53300":5548}; max server connections seen 99
+
+  B. through PgBouncer (transaction mode):
+    52450 transactions ok, 3497/s, p50 66.9 ms, p99 115.7 ms; errors {}; max server connections seen 17
+    SHOW POOLS at the busiest sample: cl_active 17, cl_waiting 223, sv_active 17, sv_idle 0, maxwait 0 s
+
+  B2. straight at Postgres again, 4 pods × 20 = 80 connections (under max_connections): 80 server processes on the same 8 cores
+    50786 transactions ok, 3386/s, p50 17.5 ms, p99 95.8 ms; errors {}; max server connections seen 98
+
+  C. named (protocol-level) prepared statements in transaction mode, 20 clients × 25 runs
+    max_prepared_statements = 0 (PgBouncer < 1.21 behaviour): {"ok":425,"errors":{"prepared statement \"…\" already exists":75}}
+    max_prepared_statements = 200 (this lab's setting): {"ok":500,"errors":{}}
+    pg's ordinary parameterized queries use the UNNAMED statement: Pulsely's code never sends a named one.
+
+  D. session state in transaction mode
+    client A: SET statement_timeout = '7ms' (a session SET, not SET LOCAL)
+    client B (a different client): SHOW statement_timeout → 7ms; SELECT pg_sleep(0.05) → canceling statement due to statement timeout
+    (PgBouncer RECONNECT: the poisoned server connections are replaced; connect_query restores the guards)

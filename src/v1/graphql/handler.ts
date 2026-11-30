@@ -21,10 +21,10 @@ import { execute, GraphQLError, NoSchemaIntrospectionCustomRule, OperationTypeNo
 import { z } from 'zod';
 import { errorStack } from '../../lib/errors.js';
 import { ProblemError } from '../../lib/problem.js';
-import type { Store } from '../../v0/store.js';
 import { requireActor } from '../actor.js';
 import { readJson } from '../boundary.js';
-import type { ClinicalStore } from '../clinical-store.js';
+import type { EncounterStore } from '../../modules/encounters/encounter-store.js';
+import type { PatientDirectory } from '../../modules/patients/patient-directory.js';
 import { currentContext } from '../context.js';
 import { readBody, sendJson } from '../http.js';
 import type { OrdersClient } from '../orders-client.js';
@@ -43,8 +43,9 @@ export interface GraphqlOptions {
 }
 
 export interface GraphqlDeps {
-  store: Store;
-  clinical: ClinicalStore;
+  /** Ch 19: the ports (the same instances the REST use cases get), not the stores behind them */
+  patients: PatientDirectory;
+  encounters: EncounterStore;
   orders: OrdersClient | undefined;
   maxBodyBytes: number;
   /** Spend `tokens` from the caller's read budget, or throw a 429 (the Ch 11 limiter). */
@@ -138,7 +139,7 @@ export function createGraphqlHandler(d: GraphqlDeps, o: GraphqlOptions) {
     if (tokens > 1) d.charge(req, res, tokens - 1);
 
     const log = new BackendLog();
-    const repos = { patients: patientRepo(d.store, log), encounters: encounterRepo(d.clinical, log), orders: d.orders ? ordersGateway(d.orders, log) : undefined };
+    const repos = { patients: patientRepo(d.patients, log), encounters: encounterRepo(d.encounters, log), orders: d.orders ? ordersGateway(d.orders, log) : undefined };
     const context = new GraphqlRequestContext(actor, log, repos, loadersFor(o.loaders, actor, repos));
     const result = await execute({ schema, document: doc, contextValue: context, variableValues: variables, operationName: body.operationName ?? null });
     // the query log itself only in development: it describes our internals (table names, call shapes)

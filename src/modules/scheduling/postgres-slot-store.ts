@@ -9,6 +9,7 @@
  */
 import type pg from 'pg';
 import { z } from 'zod';
+import { loadDirectory, REFERENCE_DATA_LOCK } from '../../db/reference-data.js';
 import { withTransaction } from '../../db/tx.js';
 import type { Queryable } from '../../db/pool.js';
 import type { Store } from '../../v0/store.js';
@@ -108,13 +109,6 @@ export class PostgresSlotStore implements SlotStore {
   }
 }
 
-/** Synthetic NPIs for the lab clinicians (10 digits, not real). */
-const CLINICIANS: ReadonlyArray<[handle: string, npi: string, name: string]> = [
-  ['c-reyes', '1000000001', 'Dr. Ana Reyes (synthetic)'],
-  ['c-okafor', '1000000002', 'Dr. Femi Okafor (synthetic)'],
-  ['c-nakamura', '1000000003', 'Dr. Kenji Nakamura (synthetic)'],
-];
-
 /**
  * Load what the API's scheduling needs into the schema, idempotently: the clinicians,
  * the patient directory (by api_id), and the deterministic slot seed. Existing rows
@@ -124,18 +118,13 @@ const CLINICIANS: ReadonlyArray<[handle: string, npi: string, name: string]> = [
  * `ON CONFLICT (handle) DO NOTHING` and two instances booting together failed: the other
  * instance's in-flight row tripped the *npi* unique index, which that clause doesn't
  * arbitrate (found by tests/db/ch17-concurrency.test.ts). Now: one seeder at a time (a
- * transaction-scoped advisory lock), and conflict clauses that cover every unique index.
+ * transaction-scoped advisory lock, shared with the clinical store's seeder since Ch 19),
+ * and conflict clauses that cover every unique index.
  */
 export async function ensureSchedulingReferenceData(pool: pg.Pool, directory: Store): Promise<void> {
   await withTransaction(pool, async (tx) => {
-    await tx.query("SELECT pg_advisory_xact_lock(hashtext('pulsely.scheduling.reference-data'))");
-    for (const [handle, npi, name] of CLINICIANS) {
-      await tx.query('INSERT INTO providers (handle, npi, full_name) VALUES ($1, $2, $3) ON CONFLICT DO NOTHING', [handle, npi, name]);
-    }
-    for (const p of directory.listPatients()) {
-      await tx.query('INSERT INTO patients (mrn, full_name, date_of_birth, api_id) VALUES ($1, $2, $3, $4) ON CONFLICT DO NOTHING', [p.mrn, p.name, p.birthDate, p.id]);
-      await tx.query('UPDATE patients SET api_id = $2 WHERE mrn = $1 AND api_id IS NULL', [p.mrn, p.id]); // a pre-existing chart (Ch 15 rows) gets its API id
-    }
+    await tx.query('SELECT pg_advisory_xact_lock(hashtext($1))', [REFERENCE_DATA_LOCK]);
+    await loadDirectory(tx, directory);
     for (const s of seedSlots()) {
       await tx.query(
         `INSERT INTO appointment_slots (provider_id, starts_at, duration_minutes, api_id) VALUES ($1, $2, $3, $4)

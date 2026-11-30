@@ -5,7 +5,7 @@ openapi: 3.1.0
 # Spectral (`npm run lint:api`, ruleset .spectral.yaml). All data is synthetic.
 info:
   title: Pulsely API
-  version: 1.3.0
+  version: 1.4.0
   summary: Connected-care platform (synthetic, learning project)
   description: |
     Resource-oriented HTTP API (Richardson L2). Status codes follow the policy table in
@@ -140,6 +140,11 @@ paths:
           required: false
           description: 'oldest (createdAt, id ascending; the default), new (descending), scheduled (scheduledFor, id ascending)'
           schema: { type: string, enum: [oldest, new, scheduled], default: oldest }
+        - name: q
+          in: query
+          required: false
+          description: 'Added in 1.4: full-text search over the clinical note (English stemming; every word must match). Searches only what the list would show: the caller''s care team, or `patientId` within it.'
+          schema: { type: string, minLength: 2, maxLength: 200 }
         - $ref: '#/components/parameters/Limit'
         - $ref: '#/components/parameters/Cursor'
         - $ref: '#/components/parameters/PulselyClient'

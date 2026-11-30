@@ -108,6 +108,10 @@ export const EnvSchema = z.object({
   // (needs DATABASE_URL and `npm run db:migrate`); memory = this process only (wrong across instances).
   PULSELY_SCHEDULING_STORE: z.enum(['memory', 'postgres']).default('memory'),
   PULSELY_DB_SCHEMA: z.string().regex(/^[a-z_][a-z0-9_]{0,62}$/, 'lowercase letters, digits, underscores').default('pulsely'),
+  // Ch 19: where encounters live and where v1 reads patients (one switch: encounters reference patients).
+  PULSELY_CLINICAL_STORE: z.enum(['memory', 'postgres']).default('memory'),
+  // Ch 19 (ADR-019b): DATABASE_URL points at PgBouncer (transaction mode) rather than Postgres itself.
+  PULSELY_DB_POOLER: z.enum(['none', 'pgbouncer']).default('none'),
   // Ch 14: production turns "warn at boot" into "refuse to boot" (see the superRefine below).
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
 })
@@ -120,6 +124,15 @@ export const EnvSchema = z.object({
   .refine((e) => e.PULSELY_SCHEDULING_STORE !== 'postgres' || Boolean(e.DATABASE_URL), {
     path: ['PULSELY_SCHEDULING_STORE'],
     message: 'postgres needs DATABASE_URL',
+  })
+  .refine((e) => e.PULSELY_CLINICAL_STORE !== 'postgres' || Boolean(e.DATABASE_URL), {
+    path: ['PULSELY_CLINICAL_STORE'],
+    message: 'postgres needs DATABASE_URL',
+  })
+  // through PgBouncer the schema can't be chosen per client: it is the role's "$user" schema
+  .refine((e) => e.PULSELY_DB_POOLER !== 'pgbouncer' || !e.DATABASE_URL || !URL.canParse(e.DATABASE_URL) || decodeURIComponent(new URL(e.DATABASE_URL).username) === e.PULSELY_DB_SCHEMA, {
+    path: ['PULSELY_DB_POOLER'],
+    message: 'through PgBouncer, PULSELY_DB_SCHEMA must equal the DATABASE_URL user (search_path is "$user"; startup options are refused)',
   })
   .superRefine((e, ctx) => {
     if (e.NODE_ENV !== 'production') return;

@@ -1,0 +1,22 @@
+Ch 19 Ex 3: retype device_readings.value TEXT → numeric on a copy (2,000,000 synthetic readings), under a concurrent reader + writer
+
+  baseline (no migration): read p50 0.8 ms, read max 3.8 ms, write max 44.3 ms over 450 reads / 441 writes
+
+  1. the single step: ALTER COLUMN value TYPE numeric USING <parse>: failed (23502: column "value" of relation "device_readings_naive" contains null values) after 10 ms under ACCESS EXCLUSIVE
+     second try (DROP NOT NULL in the same statement): applied in 2716 ms under ACCESS EXCLUSIVE
+     reader max 2699.8 ms, writer max 2699.8 ms (p50 0.7 ms): every chart read and every device write queued for the whole rewrite
+
+  2. WITHOUT lock_timeout: an ADD COLUMN behind a 3 s report → applied after 3016 ms; an ordinary chart read issued meanwhile took 2816 ms
+
+  2. WITH lock_timeout: an ADD COLUMN behind a 3 s report → failed: canceling statement due to lock timeout after 509 ms; an ordinary chart read issued meanwhile took 308 ms
+
+  3. expand → contract under the same traffic:
+     EXPAND: ADD COLUMN value_numeric numeric(12,4) (nullable: metadata only) in 1 ms
+       rollback drill: DROP COLUMN value_numeric in 1 ms; the old writer and reader never noticed
+       re-EXPAND in 1 ms
+     DUAL-WRITE deployed (and rolled back once and redeployed): new rows carry both columns
+     BACKFILL: 2000534 rows in 201 committed batches of 10,000 (slowest batch 194 ms)
+     VERIFY: 0 rows where the parsed legacy value and value_numeric disagree; 14041 legacy values are not readings (kept NULL, listed for review: "n/a" ×3954, "" ×2046, "67 bpm" ×185, "62 bpm" ×183); the backfill left 1998497 dead tuples for VACUUM
+     SWITCH READS to value_numeric (rolled back once and redeployed)
+     CONTRACT: value made optional (1 ms), then DROP COLUMN value (2 ms, metadata only: the space is reclaimed as rows are rewritten)
+     traffic during all of it: read p50 0.4 ms, read max 46.3 ms, write max 111.6 ms over 2341 reads / 2135 writes; errors []

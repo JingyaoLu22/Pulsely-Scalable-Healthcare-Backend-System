@@ -16,6 +16,8 @@ import { OrdersService } from './orders/orders.service.js';
 import { PatientsService } from './patients/patients.service.js';
 import { SchedulingService } from './scheduling/scheduling.service.js';
 import { InMemorySlotStore, type SlotStore } from './scheduling/slot-store.js';
+import { InMemoryEncounterStore, type EncounterStore } from './encounters/encounter-store.js';
+import { InMemoryPatientDirectory, type PatientDirectory } from './patients/patient-directory.js';
 import { SearchService } from './search/search.service.js';
 import { systemClock, type Clock } from './shared/clock.js';
 
@@ -29,10 +31,20 @@ export interface AppServices {
   claims: ClaimService;
 }
 
-export function composeServices(d: { store: Store; clinical: ClinicalStore; clearinghouse: Clearinghouse; clock?: Clock; log?: (line: string) => void; slots?: SlotStore }): AppServices {
+export function composeServices(d: {
+  store: Store;
+  clinical: ClinicalStore;
+  clearinghouse: Clearinghouse;
+  clock?: Clock;
+  log?: (line: string) => void;
+  slots?: SlotStore;
+  /** Ch 19: the encounter and patient ports; absent, the in-memory adapters over `clinical` and `store` */
+  encounterStore?: EncounterStore;
+  patientDirectory?: PatientDirectory;
+}): AppServices {
   const clock = d.clock ?? systemClock;
-  const patients = new PatientsService(d.store);
-  const encounters = new EncountersService(d.clinical, patients, clock);
+  const patients = new PatientsService(d.patientDirectory ?? new InMemoryPatientDirectory(d.store));
+  const encounters = new EncountersService(d.encounterStore ?? new InMemoryEncounterStore(d.clinical), patients, clock);
   const alerts = new AlertsService();
   const claims = new ClaimService(
     new InMemoryClaimRepository(d.clinical),

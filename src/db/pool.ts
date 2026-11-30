@@ -20,9 +20,21 @@ const SCHEMA_NAME = /^[a-z_][a-z0-9_]{0,62}$/;
 /**
  * `searchPath` pins every connection of the pool to one schema (a lab's or a test's).
  * It is an identifier, sent as a connection option: allow-listed, never interpolated raw.
+ *
+ * `pooler: 'pgbouncer'` (Ch 19, ADR-019b): the URL points at PgBouncer in transaction mode,
+ * which REFUSES startup options (measured: "unsupported startup parameter in options:
+ * statement_timeout", and the same for search_path, which Postgres 16 doesn't report to
+ * clients, so PgBouncer can't track it per client). Then:
+ * - the guards come from PgBouncer's `connect_query`, set once per SERVER connection;
+ * - the schema comes from the role's default search_path `"$user", public`, so it must be
+ *   the schema named after the login role (the env refuses anything else);
+ * - nothing here may use session state across transactions (no session advisory locks, no
+ *   `SET` without LOCAL). pg's parameterized queries use the UNNAMED prepared statement, so
+ *   the book's "S_1 does not exist" can't happen; PgBouncer >= 1.21 also tracks named ones.
  */
-export function createPool(connectionString: string, max = 10, o: { searchPath?: string } = {}): pg.Pool {
+export function createPool(connectionString: string, max = 10, o: { searchPath?: string; pooler?: 'pgbouncer' } = {}): pg.Pool {
   if (o.searchPath !== undefined && !SCHEMA_NAME.test(o.searchPath)) throw new Error(`refusing search_path ${JSON.stringify(o.searchPath)}`);
+  if (o.pooler === 'pgbouncer' && o.searchPath !== undefined) throw new Error('through PgBouncer the schema is the login role\'s ("$user"): searchPath cannot be sent');
   return new pg.Pool({
     connectionString,
     max,
@@ -30,7 +42,9 @@ export function createPool(connectionString: string, max = 10, o: { searchPath?:
     types: pulselyTypes,
     // Ch 17: server-side guards. A transaction left open (a bug, a hung client) can't pin
     // locks for longer than this, and no statement can run away.
-    options: [o.searchPath ? `-c search_path=${o.searchPath}` : '', '-c idle_in_transaction_session_timeout=5000', '-c statement_timeout=30000'].filter(Boolean).join(' '),
+    ...(o.pooler === 'pgbouncer'
+      ? {}
+      : { options: [o.searchPath ? `-c search_path=${o.searchPath}` : '', '-c idle_in_transaction_session_timeout=5000', '-c statement_timeout=30000'].filter(Boolean).join(' ') }),
   });
 }
 

@@ -19,6 +19,8 @@ import { ClaimWebhookInbox } from '../v1/webhooks.js';
 import { systemClock } from '../modules/shared/clock.js';
 import type { WebhookReceiver } from '../modules/claims/http/webhook-intake.js';
 import { InMemorySlotStore, type SlotStore } from '../modules/scheduling/slot-store.js';
+import { InMemoryEncounterStore, type EncounterStore } from '../modules/encounters/encounter-store.js';
+import { InMemoryPatientDirectory, type PatientDirectory } from '../modules/patients/patient-directory.js';
 import {
   CLEARINGHOUSE_VENDOR,
   CLINICAL_STORE,
@@ -32,6 +34,7 @@ import {
   PATIENT_DIRECTORY,
   RUNTIME,
   SLOT_STORE,
+  ENCOUNTER_STORE,
   WEBHOOK_RECEIVER,
 } from './tokens.js';
 
@@ -73,7 +76,7 @@ export class RuntimeResources implements OnApplicationShutdown {
 
 const derived: Provider[] = [
   { provide: OPTIONS, useFactory: (rt: RuntimeHandle) => normalise(rt.options), inject: [RUNTIME] },
-  { provide: PATIENT_DIRECTORY, useFactory: (o: NormalisedOptions) => o.store, inject: [OPTIONS] },
+  { provide: PATIENT_DIRECTORY, useFactory: (o: NormalisedOptions): PatientDirectory => o.patientDirectory ?? new InMemoryPatientDirectory(o.store), inject: [OPTIONS] },
   { provide: CLINICAL_STORE, useFactory: (o: NormalisedOptions) => o.clinical, inject: [OPTIONS] },
   { provide: CLEARINGHOUSE_VENDOR, useFactory: (o: NormalisedOptions) => o.clearinghouse, inject: [OPTIONS] },
   { provide: CURSORS, useFactory: (o: NormalisedOptions) => o.cursors, inject: [OPTIONS] },
@@ -86,10 +89,11 @@ const derived: Provider[] = [
   },
   { provide: LOG, useFactory: (o: NormalisedOptions) => o.log, inject: [OPTIONS] },
   { provide: SLOT_STORE, useFactory: (o: NormalisedOptions): SlotStore => o.slotStore ?? new InMemorySlotStore(o.clinical), inject: [OPTIONS] },
+  { provide: ENCOUNTER_STORE, useFactory: (o: NormalisedOptions): EncounterStore => o.encounterStore ?? new InMemoryEncounterStore(o.clinical), inject: [OPTIONS] },
   { provide: CLOCK, useValue: systemClock },
   RuntimeResources,
 ];
-const exported = [SLOT_STORE, OPTIONS, PATIENT_DIRECTORY, CLINICAL_STORE, CLEARINGHOUSE_VENDOR, CURSORS, IDEMPOTENCY, DEPRECATIONS, WEBHOOK_RECEIVER, LOG, CLOCK, RUNTIME];
+const exported = [SLOT_STORE, ENCOUNTER_STORE, OPTIONS, PATIENT_DIRECTORY, CLINICAL_STORE, CLEARINGHOUSE_VENDOR, CURSORS, IDEMPOTENCY, DEPRECATIONS, WEBHOOK_RECEIVER, LOG, CLOCK, RUNTIME];
 
 @Global()
 @Module({})

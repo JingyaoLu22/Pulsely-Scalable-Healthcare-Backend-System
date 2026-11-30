@@ -2,7 +2,7 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { Controller, Inject, Module, Param, Req, Res } from '@nestjs/common';
 import type { z } from 'zod';
-import type { Store } from '../../v0/store.js';
+import type { PatientDirectory } from './patient-directory.js';
 import { toPatientResponse } from '../../v1/contracts/scheduling.js';
 import type { CursorCodec } from '../../v1/cursor.js';
 import { subjectOf, type Actor } from '../../v1/domain/actors.js';
@@ -24,19 +24,19 @@ export class PatientsController {
 
   @Route('GET', '/patients', { cost: 2 })
   @Roles('clinician')
-  list(@Clinician() actor: Actor, @ValidQuery(PatientList) q: z.output<typeof PatientList>, @Req() req: IncomingMessage, @Res() res: ServerResponse): void {
-    sendJson(res, 200, pageOf(this.cursors, pageRequest(req, q), this.patients.visible(actor), { name: 'id', spec: BY_ID }, {}, subjectOf(actor), toPatientResponse), NO_STORE);
+  async list(@Clinician() actor: Actor, @ValidQuery(PatientList) q: z.output<typeof PatientList>, @Req() req: IncomingMessage, @Res() res: ServerResponse): Promise<void> {
+    sendJson(res, 200, pageOf(this.cursors, pageRequest(req, q), await this.patients.visible(actor), { name: 'id', spec: BY_ID }, {}, subjectOf(actor), toPatientResponse), NO_STORE);
   }
 
   @Route('GET', '/patients/{patientId}')
   @Roles('clinician')
-  get(@Clinician() actor: Actor, @ValidQuery(NO_QUERY) _q: unknown, @Param('patientId') id: string, @Res() res: ServerResponse): void {
-    sendJson(res, 200, toPatientResponse(this.patients.get(actor, id)), NO_STORE);
+  async get(@Clinician() actor: Actor, @ValidQuery(NO_QUERY) _q: unknown, @Param('patientId') id: string, @Res() res: ServerResponse): Promise<void> {
+    sendJson(res, 200, toPatientResponse(await this.patients.get(actor, id)), NO_STORE);
   }
 }
 
 @Module({
-  providers: [{ provide: PatientsService, useFactory: (directory: Store) => new PatientsService(directory), inject: [PATIENT_DIRECTORY] }],
+  providers: [{ provide: PatientsService, useFactory: (directory: PatientDirectory) => new PatientsService(directory), inject: [PATIENT_DIRECTORY] }],
   controllers: [PatientsController],
   exports: [PatientsService],
 })

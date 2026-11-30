@@ -15,7 +15,7 @@
  */
 import type pg from 'pg';
 import { pgErrorOf } from '../../src/db/pool.js';
-import { withLabSchema } from '../ch15/fixtures.js';
+import { withLabSchema, CH16_SCHEMA } from '../ch15/fixtures.js';
 
 const q = async (db: pg.Pool, sql: string, params: unknown[] = []) => (await db.query(sql, params)).rows as Array<Record<string, unknown>>; // boundary-ok: lab rows, compared as JSON
 const one = async (db: pg.Pool, sql: string, params: unknown[] = []) => String(Object.values((await q(db, sql, params))[0] ?? {})[0] ?? '');
@@ -188,7 +188,7 @@ export async function runGodTable(db: pg.Pool) {
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) {
-  const log = await withLabSchema('ch16_god_table', runGodTable);
+  const log = await withLabSchema('ch16_god_table', runGodTable, { upTo: CH16_SCHEMA });
   console.log('Ch 16 Ex 4: the god table, refactored by expand/contract (each step rolled back and re-applied)\n');
   for (const [k, v] of log) console.log(`  ${k.padEnd(78)} ${v}`);
 }

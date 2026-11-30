@@ -7,7 +7,7 @@
 import { describe, expect, it } from 'vitest';
 import { migrate, schemaIdent } from '../../src/db/migrate.js';
 import { createPool, pgErrorOf } from '../../src/db/pool.js';
-import { CH15_SCHEMA, labAvailable, LAB_DATABASE_URL, SCHEMA_DIR, seedSynthetic, syntheticData, withLabSchema } from '../../labs/ch15/fixtures.js';
+import { CH15_SCHEMA, CH16_SCHEMA, labAvailable, LAB_DATABASE_URL, SCHEMA_DIR, seedSynthetic, syntheticData, withLabSchema } from '../../labs/ch15/fixtures.js';
 import { runGodTable } from '../../labs/ch16/god-table.js';
 import { runTimeModeling } from '../../labs/ch16/time-modeling.js';
 import { runDenormalization } from '../../labs/ch16/denormalization.js';
@@ -70,11 +70,11 @@ describe.skipIf(!available)('Ch 16 on the lab Postgres', () => {
       expect(slot.rows[0]?.provider_ref).toBe('1'); // the expand-phase sync filled the new FK from the legacy handle
       await db.query("INSERT INTO chart_access_audit (patient_id, accessed_by, accessed_at, access_type) VALUES (1, 1, '2031-06-01', 'view')");
       expect((await db.query("SELECT tableoid::regclass::text AS p FROM chart_access_audit WHERE accessed_at = '2031-06-01'")).rows[0]?.p).toBe('chart_access_audit_default');
-    });
+    }, { upTo: CH16_SCHEMA });
   });
 
   it('Ex 4: the god table accepts the anomalies; the refactor’s reads agree; contract refuses them; every rollback restores the previous step', async () => {
-    const log = new Map(await withLabSchema(schema('god'), runGodTable));
+    const log = new Map(await withLabSchema(schema('god'), runGodTable, { upTo: CH16_SCHEMA }));
     expect(log.get('columns in clinical_items')).toBe('50');
     expect(log.get('anomaly: a claim with NO charge')).toBe('ACCEPTED');
     expect(log.get('anomaly: a second 09:00 slot for c-reyes (no per-type UNIQUE possible)')).toBe('ACCEPTED');
@@ -88,7 +88,7 @@ describe.skipIf(!available)('Ch 16 on the lab Postgres', () => {
   });
 
   it('Ex 5: valid-time charges, snapshots that survive the catalog, the 2 a.m. cascade, merges, note history, the read audit', async () => {
-    const r = new Map(await withLabSchema(schema('time'), runTimeModeling));
+    const r = new Map(await withLabSchema(schema('time'), runTimeModeling, { upTo: CH16_SCHEMA }));
     expect(r.get('charge for 99213 on 2026-02-15 (service date)')).toBe('12500');
     expect(r.get('an overlapping price period')).toBe('23P01 service_charge_history_no_overlap');
     expect(r.get('after a back-dated correction, the charge on 2026-02-25')).toBe('12900');
@@ -100,7 +100,7 @@ describe.skipIf(!available)('Ch 16 on the lab Postgres', () => {
   });
 
   it('denormalizations: the trigger-owned counter never drifts; the worklist projection is stale until its owner refreshes it', async () => {
-    const r = new Map(await withLabSchema(schema('denorm'), (db) => runDenormalization(db, { writers: 4, each: 40 }), { max: 8 }));
+    const r = new Map(await withLabSchema(schema('denorm'), (db) => runDenormalization(db, { writers: 4, each: 40 }), { max: 8, upTo: CH16_SCHEMA }));
     expect(r.get('observation_count drift after inserts, deletes and moves (encounters wrong)')).toBe('0');
     expect(r.get('worklist rows: before / after 25 new encounters (no refresh) / after refresh')).toBe('2000 / 2000 / 2025');
   });

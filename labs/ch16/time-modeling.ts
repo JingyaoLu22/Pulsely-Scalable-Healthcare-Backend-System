@@ -12,7 +12,7 @@
  */
 import type pg from 'pg';
 import { pgErrorOf } from '../../src/db/pool.js';
-import { withLabSchema } from '../ch15/fixtures.js';
+import { withLabSchema, CH16_SCHEMA } from '../ch15/fixtures.js';
 
 const one = async (db: pg.Pool, sql: string, params: unknown[] = []) => String(Object.values((await db.query(sql, params)).rows[0] ?? {})[0] ?? '');
 const tryWrite = async (db: pg.Pool, sql: string, params: unknown[] = []) => {
@@ -121,7 +121,7 @@ export async function runTimeModeling(db: pg.Pool) {
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) {
-  const out = await withLabSchema('ch16_time', runTimeModeling);
+  const out = await withLabSchema('ch16_time', runTimeModeling, { upTo: CH16_SCHEMA });
   console.log('Ch 16 Ex 5: time and lifecycle, on Pulsely’s schema (migrations 0001-0006)\n');
   for (const [k, v] of out) console.log(`  ${k.padEnd(64)} ${v}`);
 }

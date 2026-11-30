@@ -10,7 +10,7 @@ import { schemaIdent } from '../../src/db/migrate.js';
 import { withRetry } from '../../src/db/tx.js';
 import { ensureSchedulingReferenceData, PostgresSlotStore } from '../../src/modules/scheduling/postgres-slot-store.js';
 import { createStore } from '../../src/v0/store.js';
-import { freshSchema, labAvailable, LAB_DATABASE_URL, withLabSchema } from '../../labs/ch15/fixtures.js';
+import { CH17_SCHEMA, freshSchema, labAvailable, LAB_DATABASE_URL, withLabSchema } from '../../labs/ch15/fixtures.js';
 import { raceOneSlot, setupSlots } from '../../labs/ch17/booking-race.js';
 import { deadlockDrill, writeSkewDrill } from '../../labs/ch17/deadlock-and-skew.js';
 import { SESSIONS, startV1, type V1Harness } from '../helpers/v1-server.js';
@@ -35,18 +35,18 @@ describe.skipIf(!available)('Ch 17 on the lab Postgres', () => {
         expect(floor.appointments).toBe(1); // the constraint floor catches even the wrong handler
         expect(floor.refusedByFloor).toBeGreaterThan(0);
       },
-      { max: 24 },
+      { max: 24, upTo: CH17_SCHEMA },
     );
   }, 60_000);
 
   it('Ex 3: opposite lock order deadlocks (40P01, one victim); a consistent order does not', async () => {
-    const r = await withLabSchema(schema('dl'), deadlockDrill, { max: 4 });
+    const r = await withLabSchema(schema('dl'), deadlockDrill, { max: 4, upTo: CH17_SCHEMA });
     expect([...r.opposite].sort()).toEqual(['40P01', 'committed']);
     expect(r.consistent).toEqual(['committed', 'committed']);
   }, 30_000);
 
   it('Ex 4: write skew breaks the rule under Read Committed and Repeatable Read; Serializable (+retry), FOR UPDATE and a CHECKed counter hold it', async () => {
-    const r = new Map((await withLabSchema(schema('skew'), writeSkewDrill, { max: 6 })).map((x) => [x.approach, x]));
+    const r = new Map((await withLabSchema(schema('skew'), writeSkewDrill, { max: 6, upTo: CH17_SCHEMA })).map((x) => [x.approach, x]));
     expect(r.get('Read Committed')?.onCall).toBe(0);
     expect(r.get('Repeatable Read (snapshot)')?.onCall).toBe(0);
     expect(r.get('Serializable, no retry')?.outcomes).toContain('aborted 40001');
@@ -80,7 +80,7 @@ async function twoInstances(kind: 'postgres' | 'memory'): Promise<{ a: V1Harness
   }
   const s = schema(`api_${randomUUID().slice(0, 6)}`);
   const admin = createPool(LAB_DATABASE_URL, 1);
-  await freshSchema(admin, s);
+  await freshSchema(admin, s, CH17_SCHEMA);
   const pools = [createPool(LAB_DATABASE_URL, 8, { searchPath: s }), createPool(LAB_DATABASE_URL, 8, { searchPath: s })];
   const [a, b] = await Promise.all(
     pools.map(async (p) => {

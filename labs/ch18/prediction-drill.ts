@@ -11,7 +11,7 @@
  * migrations is Ch 19's job ("Index choices from EXPLAIN").
  */
 import type pg from 'pg';
-import { ICD10, withLabSchema } from '../ch15/fixtures.js';
+import { ICD10, withLabSchema, CH18_SCHEMA } from '../ch15/fixtures.js';
 import type { Queryable } from '../../src/db/pool.js';
 import { explain, type Explained } from './explain.js';
 
@@ -267,6 +267,6 @@ if (import.meta.url === `file://${process.argv[1]}`) {
       console.log(`\n  P2 correctness: "newest 20" WITHOUT signed_at IS NOT NULL returns ${r.nullsFirst.withoutPredicate} unsigned encounters (DESC = NULLS FIRST); with it: ${r.nullsFirst.withPredicate}`);
       for (const [when, list] of Object.entries(r.hygiene)) console.log(`  redundant-index check, ${when}: ${list.length ? list.map((x) => `${x.redundant} ⊂ ${x.coveredBy}`).join(', ') : 'none'}`);
     },
-    { max: 4 },
+    { max: 4 , upTo: CH18_SCHEMA },
   );
 }

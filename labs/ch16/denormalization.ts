@@ -10,7 +10,7 @@
  *                                     how long does a refresh take?
  */
 import type pg from 'pg';
-import { withLabSchema } from '../ch15/fixtures.js';
+import { withLabSchema, CH16_SCHEMA } from '../ch15/fixtures.js';
 
 const one = async (db: pg.Pool, sql: string, params: unknown[] = []) => String(Object.values((await db.query(sql, params)).rows[0] ?? {})[0] ?? '');
 
@@ -84,7 +84,7 @@ export async function runDenormalization(db: pg.Pool, o: { writers?: number; eac
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) {
-  const out = await withLabSchema('ch16_denorm', (db) => runDenormalization(db), { max: 12 });
+  const out = await withLabSchema('ch16_denorm', (db) => runDenormalization(db), { max: 12, upTo: CH16_SCHEMA });
   console.log(`Ch 16: denormalizations and their owners · Postgres 16 lab · node ${process.version}\n`);
   for (const [k, v] of out) console.log(`  ${k.padEnd(86)} ${v}`);
 }

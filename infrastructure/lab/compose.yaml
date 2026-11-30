@@ -1,7 +1,7 @@
-# The Pulsely lab (Appendix A), started with only the service the chapters
+# The Pulsely lab (Appendix A), started with only the services the chapters
 # have needed so far: Postgres arrives in Ch 8 (borrowed on credit for the
-# streaming-export exercise; the real data model is Ch 15/16). Mongo, Redis and
-# Kafka are added in the chapters that introduce them (Ch 20, 21, 27).
+# streaming-export exercise; the real data model is Ch 15/16), PgBouncer in Ch 19.
+# Mongo, Redis and Kafka are added in the chapters that introduce them (Ch 20, 21, 27).
 # Local-only credentials from Appendix A: never reuse them anywhere real.
 name: pulsely-lab
 services:
@@ -11,6 +11,23 @@ services:
       POSTGRES_USER: pulsely
       POSTGRES_PASSWORD: devpassword
       POSTGRES_DB: pulsely
+    # Ch 19: pg_stat_statements must be preloaded (the diagnostic loop starts there);
+    # track_io_timing adds read/write time to EXPLAIN (BUFFERS) and pg_stat_statements;
+    # max_connections is the default, stated because the pooling lab exhausts it.
+    command:
+      - postgres
+      - -c
+      - shared_preload_libraries=pg_stat_statements
+      - -c
+      - pg_stat_statements.track=all
+      - -c
+      - track_io_timing=on
+      - -c
+      - max_connections=100
+      # Ch 19 (ADR-019a): the lab's storage is an SSD; with the default 4.0 the planner priced an
+      # index-ordered LIMIT scan above "fetch the patient's 500 rows, then sort" (measured)
+      - -c
+      - random_page_cost=1.1
     # host port 5433 by default: 5432 is often taken by a local Postgres (Appendix A troubleshooting)
     ports: ["127.0.0.1:${PULSELY_LAB_PG_PORT:-5433}:5432"]
     volumes: ["pgdata:/var/lib/postgresql/data"]
@@ -22,5 +39,15 @@ services:
       interval: 5s
       timeout: 3s
       retries: 10
+  # Ch 19 (ADR-019b): the external pooler. Transaction mode; the config is mounted from
+  # ./pgbouncer (the image's env-templated config can't express every setting used).
+  pgbouncer:
+    image: pgbouncer/pgbouncer:1.25.2-20260920
+    entrypoint: ["/opt/pgbouncer/pgbouncer", "/etc/pgbouncer/pgbouncer.ini"]
+    volumes: ["./pgbouncer:/etc/pgbouncer:ro"]
+    ports: ["127.0.0.1:${PULSELY_LAB_PGBOUNCER_PORT:-6432}:6432"]
+    depends_on:
+      postgres:
+        condition: service_healthy
 volumes:
   pgdata:

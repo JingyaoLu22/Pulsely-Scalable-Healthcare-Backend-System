@@ -44,7 +44,7 @@ export class SchedulingService {
   /** PUT is IDEMPOTENT: the same booking again is a 200 with nothing changed; another patient's is a 409. */
   async book(actor: Actor, rawId: string, input: z.output<typeof BookSlotRequest>): Promise<{ created: boolean; slot: BookedSlot }> {
     const slot = await this.get(rawId);
-    if (!this.patients.canReference(actor, input.patientId)) throw unknownRef('patientId', 'unknown_patient', 'no such patient');
+    if (!(await this.patients.canReference(actor, input.patientId))) throw unknownRef('patientId', 'unknown_patient', 'no such patient');
     const settle = (current: Slot | undefined): { created: boolean; slot: BookedSlot } => {
       if (current && isBooked(current) && current.booking.patientId === input.patientId) return { created: false, slot: current };
       throw new ProblemError('slot-unavailable', `${slot.id} is already booked`);

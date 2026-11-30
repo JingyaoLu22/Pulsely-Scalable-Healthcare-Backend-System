@@ -15,6 +15,15 @@ export const LAB_DATABASE_URL = process.env.TEST_DATABASE_URL ?? 'postgres://pul
 export const SCHEMA_DIR = path.resolve('db/schema/pulsely');
 /** The schema version Ch 15 teaches: its drills pin it (later chapters evolve the schema). */
 export const CH15_SCHEMA = '0002_code_systems_and_diagnoses';
+/**
+ * Ch 19: every later chapter pins its labs and tests the same way. Two reasons: a chapter's
+ * evidence stays reproducible (Ch 18's drill measured 0008's indexes, not 0010's), and 0010
+ * builds indexes CONCURRENTLY, which waits for EVERY older transaction in the database: in the
+ * parallel test suite that made a Ch 16 test's fresh-schema setup outlast its 5 s timeout.
+ */
+export const CH16_SCHEMA = '0007_fix_break_glass_check';
+export const CH17_SCHEMA = '0008_appointments_and_on_call';
+export const CH18_SCHEMA = CH17_SCHEMA;
 
 // CPT descriptors are AMA-licensed: these are Pulsely's own short paraphrases.
 export const CPT: ReadonlyArray<[code: string, description: string, baseCents: number]> = [

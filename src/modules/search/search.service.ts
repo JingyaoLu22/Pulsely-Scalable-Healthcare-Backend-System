@@ -10,8 +10,8 @@ export class SearchService {
   constructor(private readonly patients: PatientsService) {}
 
   /** Name (folded, substring) or exact MRN, within the care team. Returns the folded needle (the cursor scope). */
-  patientsMatching(actor: Actor, q: string): { needle: string; hits: Patient[] } {
+  async patientsMatching(actor: Actor, q: string): Promise<{ needle: string; hits: Patient[] }> {
     const needle = fold(q);
-    return { needle, hits: this.patients.visible(actor).filter((p) => fold(p.name).includes(needle) || p.mrn === q.toUpperCase()) };
+    return { needle, hits: (await this.patients.visible(actor)).filter((p) => fold(p.name).includes(needle) || p.mrn === q.toUpperCase()) };
   }
 }

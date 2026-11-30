@@ -1,0 +1,64 @@
+Ch 19 Ex 4: a correlated-column misestimate and CREATE STATISTICS (1,000,000 synthetic claims, 1000 payers × 1000 procedure codes; each payer bills ~90% one signature code; pair = PAYER-0042 + PX0042)
+
+  pair:   SELECT id, billed_on FROM payer_claims WHERE payer_id = $1 AND cpt_code = $2
+  dup:    SELECT count(*) FROM payer_claims a JOIN payer_claims b ON b.payer_id = a.payer_id AND b.cpt_code = a.cpt_code AND b.id <> a.id AND b.billed_on BETWEEN a.billed_on AND a.billed_on + 7 WHERE a.payer_id = $1 AND a.cpt_code = $2
+  latest: SELECT id, billed_on FROM payer_claims WHERE payer_id = $1 AND cpt_code = $2 ORDER BY billed_on DESC LIMIT 20
+
+  BEFORE: per-column statistics only (the selectivities are multiplied)
+  pair     estimated     1 rows of payer_claims, actual 919; no join; 0.4 ms
+             -> Bitmap Heap Scan on payer_claims  est 1 / actual 919 rows
+               -> Bitmap Index Scan  est 995 / actual 1026 rows
+  dup      estimated     1 rows of payer_claims, actual 919; Nested Loop; 656.1 ms
+             -> Aggregate  est 1 / actual 1 rows
+               -> Nested Loop  est 1 / actual 20143 rows
+                 -> Bitmap Heap Scan on payer_claims  est 1 / actual 919 rows
+                   -> Bitmap Index Scan  est 995 / actual 1026 rows
+                 -> Bitmap Heap Scan on payer_claims  est 1 / actual 22 rows × 919 loops
+                   -> BitmapAnd  est 111 / actual 0 rows × 919 loops
+                     -> Bitmap Index Scan  est 995 / actual 1026 rows × 919 loops
+                     -> Bitmap Index Scan  est 111111 / actual 23884 rows × 919 loops
+  latest   estimated     1 rows of payer_claims, actual 919; no join; 0.4 ms
+             -> Limit  est 1 / actual 20 rows
+               -> Sort  est 1 / actual 20 rows
+                 -> Bitmap Heap Scan on payer_claims  est 1 / actual 919 rows
+                   -> Bitmap Index Scan  est 995 / actual 1026 rows
+
+  AFTER CREATE STATISTICS (dependencies, ndistinct); learned degrees {"2 => 3": 0.050267, "3 => 2": 0.038533}
+  pair     estimated    51 rows of payer_claims, actual 919; no join; 0.4 ms
+             -> Bitmap Heap Scan on payer_claims  est 51 / actual 919 rows
+               -> Bitmap Index Scan  est 995 / actual 1026 rows
+  dup      estimated    51 rows of payer_claims, actual 919; Nested Loop; 58.7 ms
+             -> Aggregate  est 1 / actual 1 rows
+               -> Nested Loop  est 289 / actual 20143 rows
+                 -> Bitmap Heap Scan on payer_claims  est 51 / actual 919 rows
+                   -> Bitmap Index Scan  est 995 / actual 1026 rows
+                 -> Materialize  est 51 / actual 919 rows × 919 loops
+                   -> Bitmap Heap Scan on payer_claims  est 51 / actual 919 rows
+                     -> Bitmap Index Scan  est 995 / actual 1026 rows
+  latest   estimated    51 rows of payer_claims, actual 919; no join; 0.4 ms
+             -> Limit  est 20 / actual 20 rows
+               -> Sort  est 51 / actual 20 rows
+                 -> Bitmap Heap Scan on payer_claims  est 51 / actual 919 rows
+                   -> Bitmap Index Scan  est 995 / actual 1026 rows
+
+  AFTER CREATE STATISTICS (mcv) with SET STATISTICS 1000 (1000 pair frequencies stored)
+  pair     estimated   970 rows of payer_claims, actual 919; no join; 0.4 ms
+             -> Bitmap Heap Scan on payer_claims  est 970 / actual 919 rows
+               -> Bitmap Index Scan  est 992 / actual 1026 rows
+  dup      estimated   970 rows of payer_claims, actual 919; Nested Loop; 58.5 ms
+             -> Aggregate  est 1 / actual 1 rows
+               -> Nested Loop  est 104544 / actual 20143 rows
+                 -> Bitmap Heap Scan on payer_claims  est 970 / actual 919 rows
+                   -> Bitmap Index Scan  est 992 / actual 1026 rows
+                 -> Materialize  est 970 / actual 919 rows × 919 loops
+                   -> Bitmap Heap Scan on payer_claims  est 970 / actual 919 rows
+                     -> Bitmap Index Scan  est 992 / actual 1026 rows
+  latest   estimated   970 rows of payer_claims, actual 20; no join; 2.8 ms
+             -> Limit  est 20 / actual 20 rows
+               -> Index Scan on payer_claims  est 970 / actual 20 rows
+
+  Pulsely's own case: observations (loinc_code, unit); the unit is DETERMINED by the code (500,000 rows)
+  before   estimated 79096 rows of observations, actual 200175; no join; 31.2 ms
+             -> Seq Scan on observations  est 79096 / actual 200175 rows
+  after    estimated 201433 rows of observations, actual 200175; no join; 30.9 ms
+             -> Seq Scan on observations  est 201433 / actual 200175 rows

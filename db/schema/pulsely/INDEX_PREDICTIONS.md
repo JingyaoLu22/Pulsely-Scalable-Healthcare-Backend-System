@@ -202,7 +202,14 @@ Recorded after the predictions above were written, from the runs in
 | Ex 4 | random-key index leaves ≈ ⅔ full | **88–90% vs 87.5%** sequential | ❌ **wrong for SQLite.** It rebalances an overflowing page with up to two siblings instead of splitting 50/50. The cost that remains is locality: the newest 1,000 entries sit on **510 of 672 pages** vs **8** |
 | Ex 4 | a lookup = one page per level; via an index, two walks | **3** page reads; through the index **3 + 3** | ✅ held |
 
-**What carries to Ch 19** (migrations + the "Index choices from EXPLAIN" ADR):
+**Outcome in Ch 19 (ADR-019a): only what the API's own statements needed.** Ch 19 ranked the
+API's real statements under load (`pg_stat_statements`). None of P2, P3, P4 or the MRN and
+status ideas is a query the API runs yet, so none was migrated: each waits for the feature
+that issues it. The indexes Ch 19 did ship came from its own top 5:
+- `encounters (patient_id, created_at, public_id)`, replacing `(patient_id)`;
+- a partial index on open encounters.
+
+**What carried to Ch 19** (migrations + the "Index choices from EXPLAIN" ADR):
 - P2's `(provider_id, signed_at DESC)`;
 - P4's `(patient_id, submitted_at DESC)` **replacing** `claims_patient_id_idx`;
 - P3's denormalization (a copy with an owner trigger, Ch 16 discipline) vs a cheaper plan;

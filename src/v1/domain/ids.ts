@@ -7,7 +7,7 @@
  * The ONLY way to obtain a branded id is to PARSE one: the schema checks the
  * runtime shape and mints the brand in the same step (parse, don't validate).
  */
-import { randomUUIDv7 } from 'node:crypto';
+import { randomUUID, randomUUIDv7 } from 'node:crypto';
 import { z } from 'zod';
 
 export const PatientIdSchema = z.string().regex(/^p-\d{4}$/, 'expected a patient id like p-1001').brand<'PatientId'>();
@@ -24,9 +24,14 @@ export type ClaimId = z.infer<typeof ClaimIdSchema>;
 
 /**
  * Server-minted ids go through the same schema: no `as EncounterId` anywhere.
- * UUIDv7 (Ch 10): time-ordered to the millisecond, so the keyset order of a
- * collection (sorted by id) is creation order. Ties within one millisecond are
- * in random order: "oldest first" holds at millisecond resolution.
+ *
+ * Encounters (Ch 19, ADR-018): RANDOM (UUIDv4). An encounter id leaves the database in
+ * URLs, logs and partner payloads, and a UUIDv7 would publish its creation time, i.e.
+ * when this patient was seen. Order never came from the id anyway: every encounter sort
+ * is (createdAt or scheduledFor, id), the id only breaks ties.
+ *
+ * Claims: still UUIDv7 (Ch 10) until they move to Postgres (Ch 25-26), where ADR-018
+ * applies to them too.
  */
-export const newEncounterId = (): EncounterId => EncounterIdSchema.parse(randomUUIDv7());
+export const newEncounterId = (): EncounterId => EncounterIdSchema.parse(randomUUID());
 export const newClaimId = (): ClaimId => ClaimIdSchema.parse(randomUUIDv7());

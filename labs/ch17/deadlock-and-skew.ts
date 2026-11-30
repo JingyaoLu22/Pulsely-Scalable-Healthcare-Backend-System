@@ -14,7 +14,7 @@
 import type pg from 'pg';
 import { pgErrorOf } from '../../src/db/pool.js';
 import { withRetry, withTransaction, type Isolation } from '../../src/db/tx.js';
-import { withLabSchema } from '../ch15/fixtures.js';
+import { withLabSchema, CH17_SCHEMA } from '../ch15/fixtures.js';
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const codeOf = (p: Promise<unknown>) =>
@@ -100,7 +100,7 @@ export async function writeSkewDrill(db: pg.Pool) {
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) {
-  const r = await withLabSchema('ch17_dl_skew', async (db) => ({ dl: await deadlockDrill(db), skew: await writeSkewDrill(db) }), { max: 6 });
+  const r = await withLabSchema('ch17_dl_skew', async (db) => ({ dl: await deadlockDrill(db), skew: await writeSkewDrill(db) }), { max: 6, upTo: CH17_SCHEMA });
   console.log('Ch 17 Ex 3: two transactions lock two slots\n');
   console.log(`  opposite order (A→B vs B→A):  ${r.dl.opposite.join(' / ')}   (${r.dl.oppositeMs} ms: deadlock_timeout, then a victim)`);
   console.log(`  consistent order (lower id first, both): ${r.dl.consistent.join(' / ')}   (${r.dl.consistentMs} ms: the second simply waits)`);

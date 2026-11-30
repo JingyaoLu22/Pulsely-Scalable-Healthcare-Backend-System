@@ -25,8 +25,8 @@ export class SearchController {
 
   @Route('GET', '/search/patients', { cost: 5 })
   @Roles('clinician')
-  patients(@Clinician() actor: Actor, @ValidQuery(SearchQuery) q: z.output<typeof SearchQuery>, @Req() req: IncomingMessage, @Res() res: ServerResponse): void {
-    const { needle, hits } = this.search.patientsMatching(actor, q.q);
+  async patients(@Clinician() actor: Actor, @ValidQuery(SearchQuery) q: z.output<typeof SearchQuery>, @Req() req: IncomingMessage, @Res() res: ServerResponse): Promise<void> {
+    const { needle, hits } = await this.search.patientsMatching(actor, q.q);
     sendJson(res, 200, pageOf(this.cursors, pageRequest(req, q), hits, { name: 'name', spec: BY_NAME }, { q: needle }, subjectOf(actor), toPatientResponse), NO_STORE);
   }
 }

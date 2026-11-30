@@ -40,6 +40,9 @@ import { analyzeBundle } from './tasks.js';
 import { createStore } from '../v0/store.js';
 import { createPool as createDbPool } from '../db/pool.js';
 import { ensureSchedulingReferenceData, PostgresSlotStore } from '../modules/scheduling/postgres-slot-store.js';
+import { PostgresEncounterStore } from '../modules/encounters/postgres-encounter-store.js';
+import { PostgresPatientDirectory } from '../modules/patients/postgres-patient-directory.js';
+import { ensureClinicalReferenceData } from '../db/reference-data.js';
 
 export interface Entry {
   /** printed in the "listening" line */
@@ -140,28 +143,49 @@ export function buildRuntime(c: Config): Runtime {
   if (c.PULSELY_GRAPHQL_MODE !== 'production') always('[WARNING] PULSELY_GRAPHQL_MODE=development: free-form GraphQL queries and introspection are allowed');
   if (c.PULSELY_LAB_GRAPHQL_LOADERS !== 'request') always(`[WARNING] PULSELY_LAB_GRAPHQL_LOADERS=${c.PULSELY_LAB_GRAPHQL_LOADERS}: GraphQL loaders are deliberately wrong (lab only)`);
 
-  // Ch 17: the scheduling port on Postgres (ADR-017): correct across instances, unlike memory
+  // Ch 17/19: the data ports on Postgres (ADR-016/017): correct across instances, unlike memory.
+  // ONE application pool for every port (Ch 19: pools sum, ADR-019b); through PgBouncer when configured.
   const directory = createStore();
-  let schedulingPool: pg.Pool | undefined;
+  const wantsDb = c.PULSELY_SCHEDULING_STORE === 'postgres' || c.PULSELY_CLINICAL_STORE === 'postgres';
+  const appPool =
+    wantsDb && c.DATABASE_URL
+      ? createDbPool(c.DATABASE_URL, c.PULSELY_DB_POOL_MAX, c.PULSELY_DB_POOLER === 'pgbouncer' ? { pooler: 'pgbouncer' } : { searchPath: c.PULSELY_DB_SCHEMA })
+      : undefined;
+  appPool?.on('error', (err) => always(`[db] application pool idle client error: ${err.message}`));
+  const migratedTo = async (pool: pg.Pool, version: string) => {
+    const applied = await pool.query('SELECT 1 FROM schema_migrations WHERE version = $1', [version]).catch(() => ({ rowCount: 0 }));
+    if (!applied.rowCount) throw new Error(`schema ${c.PULSELY_DB_SCHEMA} is not migrated to ${version}: run \`npm run db:migrate\``);
+  };
   let slotStore: PostgresSlotStore | undefined;
-  if (c.PULSELY_SCHEDULING_STORE === 'postgres' && c.DATABASE_URL) {
-    const sp = createDbPool(c.DATABASE_URL, c.PULSELY_DB_POOL_MAX, { searchPath: c.PULSELY_DB_SCHEMA });
-    sp.on('error', (err) => always(`[db] scheduling pool idle client error: ${err.message}`));
+  if (c.PULSELY_SCHEDULING_STORE === 'postgres' && appPool) {
     const ready = (async () => {
-      const applied = await sp.query("SELECT 1 FROM schema_migrations WHERE version = '0008_appointments_and_on_call'").catch(() => ({ rowCount: 0 }));
-      if (!applied.rowCount) throw new Error(`schema ${c.PULSELY_DB_SCHEMA} is not migrated to 0008: run \`npm run db:migrate\``);
-      await ensureSchedulingReferenceData(sp, directory);
+      await migratedTo(appPool, '0008_appointments_and_on_call');
+      await ensureSchedulingReferenceData(appPool, directory);
     })();
     ready.catch((err: unknown) => always(`[scheduling] postgres store unavailable: ${errorMessage(err)}`)); // each call re-surfaces it as a 500
-    schedulingPool = sp;
-    slotStore = new PostgresSlotStore(sp, ready);
+    slotStore = new PostgresSlotStore(appPool, ready);
   }
   always(`[scheduling] slots live in ${slotStore ? `postgres (schema ${c.PULSELY_DB_SCHEMA})` : 'this process (memory: NOT shared across instances)'}`);
+  let encounterStore: PostgresEncounterStore | undefined;
+  let patientDirectory: PostgresPatientDirectory | undefined;
+  if (c.PULSELY_CLINICAL_STORE === 'postgres' && appPool) {
+    const ready = (async () => {
+      await migratedTo(appPool, '0009_encounters_for_the_api');
+      const seed = c.PULSELY_SEED_WORKLIST ? createClinicalStore({ worklist: true }).listEncounters() : [];
+      await ensureClinicalReferenceData(appPool, directory, seed);
+    })();
+    ready.catch((err: unknown) => always(`[clinical] postgres store unavailable: ${errorMessage(err)}`));
+    encounterStore = new PostgresEncounterStore(appPool, ready);
+    patientDirectory = new PostgresPatientDirectory(appPool, ready);
+  }
+  always(`[clinical] encounters and patient reads in ${encounterStore ? `postgres (schema ${c.PULSELY_DB_SCHEMA}${c.PULSELY_DB_POOLER === 'pgbouncer' ? ', via PgBouncer' : ''})` : 'this process (memory)'}`);
 
   let lifecycleRef: Lifecycle | undefined;
   const options: V1ServerOptions = {
     store: directory,
     ...(slotStore ? { slotStore } : {}),
+    ...(encounterStore ? { encounterStore } : {}),
+    ...(patientDirectory ? { patientDirectory } : {}),
     lifecycle: { isReady: () => lifecycleRef?.isReady() ?? true, track: (work) => lifecycleRef?.track(work) },
     chartsDir: findChartsDir(c),
     lag: createLoopLagMonitor(10),
@@ -214,7 +238,7 @@ export function buildRuntime(c: Config): Runtime {
       { name: 'cpu pool', close: async () => cpuPool?.close() },
       { name: 'process pool', close: async () => processPool?.close() },
       { name: 'postgres pool', close: async () => db?.end() },
-      { name: 'scheduling postgres pool', close: async () => schedulingPool?.end() },
+      { name: 'application postgres pool', close: async () => appPool?.end() },
     ],
     attachLifecycle: (l) => void (lifecycleRef = l),
     always,

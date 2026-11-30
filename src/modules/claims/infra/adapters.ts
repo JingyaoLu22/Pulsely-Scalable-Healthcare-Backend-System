@@ -40,7 +40,7 @@ export class EncountersLedgerAdapter implements EncounterLedger {
     return this.encounters.find(id);
   }
   async markBilled(id: EncounterId): Promise<void> {
-    this.encounters.markBilled(id);
+    await this.encounters.markBilled(id);
   }
 }
 

@@ -39,7 +39,8 @@ import type { AppServices } from '../modules/compose.js';
 import { submitIdempotently } from '../modules/claims/http/submit.js';
 import { receiveClaimWebhook, type WebhookReceiver } from '../modules/claims/http/webhook-intake.js';
 import { idOr404 } from '../modules/shared/errors.js';
-import { BY_ID, byCreated, pageOf } from '../modules/shared/paging.js';
+import { BY_ID, byCreated, pageOf, pageVia } from '../modules/shared/paging.js';
+import { ENCOUNTER_ORDERS } from '../modules/encounters/encounter-store.js';
 import { BY_NAME } from '../modules/search/search.service.js';
 import { requireActor, requireClinicianOrPartner } from './actor.js';
 import { parseJsonBody, parseOrThrow, readJson } from './boundary.js';
@@ -81,11 +82,8 @@ export const NO_QUERY = z.strictObject({}); // a point read takes no parameters:
 
 // ── the sort allow-lists (ADR-011 a): client-facing name → a total order ending in the unique id.
 // In Part IV each one maps to a composite index in the same order, e.g. (created_at DESC, id DESC).
-export const ENCOUNTER_SORTS = {
-  oldest: byCreated<Encounter>('asc'), // the Ch 10 default ("oldest first"): changing a default IS a breaking change
-  new: byCreated<Encounter>('desc'),
-  scheduled: { dir: 'asc', key: (e) => [e.scheduledFor.getTime(), e.id] },
-} as const satisfies Record<string, SortSpec<Encounter>>;
+// Encounters' allow-list lives with their store port since Ch 19 (the Postgres adapter mirrors it in SQL).
+export const ENCOUNTER_SORTS = ENCOUNTER_ORDERS;
 export const CLAIM_SORTS = { oldest: byCreated<Claim>('asc'), new: byCreated<Claim>('desc') } as const;
 export const ORDER_SORTS = { new: byCreated<Order>('desc'), oldest: byCreated<Order>('asc') } as const;
 
@@ -98,7 +96,7 @@ export const sortParam = <S extends Record<string, unknown>>(sorts: S, def: keyo
 };
 
 // ── the query schemas (one per collection route; shared with the Nest controllers) ──
-export const EncounterList = z.strictObject({ ...PageQuery, patientId: PatientIdSchema.optional(), sort: sortParam(ENCOUNTER_SORTS, 'oldest') });
+export const EncounterList = z.strictObject({ ...PageQuery, patientId: PatientIdSchema.optional(), sort: sortParam(ENCOUNTER_SORTS, 'oldest'), q: z.string().trim().min(2).max(200).optional() });
 export const SlotList = z.strictObject({ ...PageQuery, providerId: ProviderIdSchema.optional(), available: z.enum(['true', 'false']).optional() });
 export const ClaimList = z.strictObject({ ...PageQuery, encounterId: EncounterIdSchema, sort: sortParam(CLAIM_SORTS, 'oldest') });
 export const OrderList = z.strictObject({
@@ -152,31 +150,39 @@ export function contractRouter(d: ResourceDeps): Router {
   // ── patients ─────────────────────────────────────────────────────────────
   r.on('GET', '/patients', { query: PatientList, cost: 2, auth: 'clinician' }, async (c) => {
     const actor = requireActor(c.req);
-    sendJson(c.res, 200, pageOf(d.cursors, page(c), s.patients.visible(actor), { name: 'id', spec: BY_ID }, {}, subjectOf(actor), toPatientResponse), NO_STORE);
+    sendJson(c.res, 200, pageOf(d.cursors, page(c), await s.patients.visible(actor), { name: 'id', spec: BY_ID }, {}, subjectOf(actor), toPatientResponse), NO_STORE);
   });
   r.on('GET', '/patients/{patientId}', { query: NO_QUERY, auth: 'clinician' }, async (c) => {
-    sendJson(c.res, 200, toPatientResponse(s.patients.get(requireActor(c.req), param(c, 0))), NO_STORE);
+    sendJson(c.res, 200, toPatientResponse(await s.patients.get(requireActor(c.req), param(c, 0))), NO_STORE);
   });
   r.on('GET', '/search/patients', { query: SearchQuery, cost: 5, auth: 'clinician' }, async (c) => {
     const actor = requireActor(c.req);
-    const { needle, hits } = s.search.patientsMatching(actor, c.query.q);
+    const { needle, hits } = await s.search.patientsMatching(actor, c.query.q);
     sendJson(c.res, 200, pageOf(d.cursors, page(c), hits, { name: 'name', spec: BY_NAME }, { q: needle }, subjectOf(actor), toPatientResponse), NO_STORE);
   });
 
   // ── encounters ───────────────────────────────────────────────────────────
   r.on('GET', '/encounters', { query: EncounterList, cost: 2, auth: 'clinician' }, async (c) => {
     const actor = requireActor(c.req);
-    const { patientId, sort } = c.query;
-    const rows = s.encounters.list(actor, patientId);
-    sendJson(c.res, 200, pageOf(d.cursors, page(c), rows, { name: sort, spec: ENCOUNTER_SORTS[sort] }, { patientId }, subjectOf(actor), (e) => out(c.req, e)), NO_STORE);
+    const { patientId, sort, q } = c.query;
+    const body = await pageVia(
+      d.cursors,
+      page(c),
+      { name: sort, key: ENCOUNTER_SORTS[sort].key },
+      { patientId, q },
+      subjectOf(actor),
+      (after, limit) => s.encounters.page(actor, { patientId, text: q, order: sort, after, limit }), // the seek happens in the store (Ch 19)
+      (e) => out(c.req, e),
+    );
+    sendJson(c.res, 200, body, NO_STORE);
   });
   r.on('POST', '/encounters', { query: NO_QUERY, auth: 'clinician' }, async ({ req, res }) => {
     const actor = requireActor(req);
-    const encounter = s.encounters.schedule(actor, parseJsonBody(req.headers, await readBody(req, d.maxBodyBytes), createEncounter));
+    const encounter = await s.encounters.schedule(actor, parseJsonBody(req.headers, await readBody(req, d.maxBodyBytes), createEncounter));
     sendJson(res, 201, out(req, encounter), { ...NO_STORE, Location: `${versionPrefix(req)}/encounters/${encounter.id}`, ETag: etagFor(encounter.version) });
   });
   r.on('GET', '/encounters/{encounterId}', { query: NO_QUERY, auth: 'clinician' }, async (c) => {
-    const e = s.encounters.visible(requireActor(c.req), param(c, 0));
+    const e = await s.encounters.visible(requireActor(c.req), param(c, 0));
     const etag = etagFor(e.version);
     // READ path: the caller's copy is current → 304, no body (bandwidth saver)
     if (ifNoneMatchHits(c.req.headers['if-none-match'], etag)) return sendEmpty(c.res, 304, { ETag: etag, ...NO_STORE });
@@ -185,9 +191,9 @@ export function contractRouter(d: ResourceDeps): Router {
   r.on('PUT', '/encounters/{encounterId}', { query: NO_QUERY, auth: 'clinician' }, async (c) => {
     const actor = requireActor(c.req);
     const body = await readBody(c.req, d.maxBodyBytes);
-    // From here to the save there is no await: in one process the
-    // compare-and-swap below is atomic (run-to-completion, Ch 9).
-    const e = s.encounters.visible(actor, param(c, 0));
+    // Ch 19: there ARE awaits between this read and the save (and other instances), so the If-Match
+    // check below only answers the client early; the store's compare-and-swap is what enforces it.
+    const e = await s.encounters.visible(actor, param(c, 0));
     const ifMatch = c.req.headers['if-match'];
     if (ifMatch === undefined) throw new ProblemError('precondition-required', 'PUT /encounters/{encounterId} requires If-Match with the ETag you read');
     const current = etagFor(e.version);
@@ -203,13 +209,13 @@ export function contractRouter(d: ResourceDeps): Router {
     const input = parseOrThrow(replaceRequest, raw);
     // an old writer still SENDS the deprecated name: an exact use of ReplaceEncounter.note
     if (typeof raw === 'object' && raw !== null && 'note' in raw) d.deprecations.received('ReplaceEncounter.note', clientOf(c.req.headers));
-    const updated = s.encounters.replace(e, input); // 409 if signed (unless nothing changes)
+    const updated = await s.encounters.replace(e, input); // 409 if signed (unless nothing changes); 412 if it lost a race
     sendJson(c.res, 200, out(c.req, updated), { ETag: etagFor(updated.version), ...NO_STORE });
   });
   // Ch 14: SIGN the note. You sign exactly the version you reviewed: If-Match is required.
   r.on('POST', '/encounters/{encounterId}/signature', { query: NO_QUERY, auth: 'clinician' }, async (c) => {
     const actor = requireActor(c.req);
-    const e = s.encounters.visible(actor, param(c, 0));
+    const e = await s.encounters.visible(actor, param(c, 0));
     const ifMatch = c.req.headers['if-match'];
     if (ifMatch === undefined) throw new ProblemError('precondition-required', 'signing requires If-Match with the ETag of the version you reviewed');
     const current = etagFor(e.version);
@@ -217,7 +223,7 @@ export function contractRouter(d: ResourceDeps): Router {
       if (signatureAlreadyApplied(actor, e)) return sendJson(c.res, 200, out(c.req, e), { ETag: current, ...NO_STORE });
       throw new ProblemError('precondition-failed', `the encounter changed since you read it (now ${current}); review it again before signing`, {}, { ETag: current });
     }
-    const signed = s.encounters.sign(actor, e); // 403 not the rendering provider; 409 already signed
+    const signed = await s.encounters.sign(actor, e); // 403 not the rendering provider; 409 already signed; 412 lost a race
     sendJson(c.res, 200, out(c.req, signed), { ETag: etagFor(signed.version), ...NO_STORE });
   });
 
@@ -249,7 +255,7 @@ export function contractRouter(d: ResourceDeps): Router {
   // ── claims (Ch 14: the hexagonal module's use cases) ─────────────────────
   r.on('GET', '/claims', { query: ClaimList, cost: 2, auth: 'clinician' }, async (c) => {
     const actor = requireActor(c.req);
-    const encounter = s.encounters.visible(actor, c.query.encounterId);
+    const encounter = await s.encounters.visible(actor, c.query.encounterId);
     const sort = c.query.sort;
     const claims = await s.claims.forEncounter(encounter.id);
     sendJson(c.res, 200, pageOf(d.cursors, page(c), claims, { name: sort, spec: CLAIM_SORTS[sort] }, { encounterId: encounter.id }, subjectOf(actor), toClaimResponse), NO_STORE);
