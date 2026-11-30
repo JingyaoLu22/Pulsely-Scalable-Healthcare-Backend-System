@@ -14,6 +14,9 @@ services:
     # host port 5433 by default: 5432 is often taken by a local Postgres (Appendix A troubleshooting)
     ports: ["127.0.0.1:${PULSELY_LAB_PG_PORT:-5433}:5432"]
     volumes: ["pgdata:/var/lib/postgresql/data"]
+    # Ch 18: Docker's default /dev/shm is 64 MB; a parallel CREATE INDEX on 5M rows asks for a
+    # 64 MB dynamic shared memory segment and fails with "No space left on device" (SQLSTATE 53100)
+    shm_size: 512mb
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U pulsely"]
       interval: 5s

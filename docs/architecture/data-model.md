@@ -94,7 +94,9 @@ Ch 15's teaching schema and the API's in-memory domain (UUIDv7 ids, claim status
 with `accepted`, units, an encounter link) are reconciled here:
 
 - **public ids:** `public_id UUID` on patients, encounters and claims. The BIGINT
-  identity stays internal.
+  identity stays internal. Ch 18 (ADR-018): these stay **UUIDv4**. The API's Ch 10 UUIDv7 ids
+  are replaced by v4 at each aggregate's move, because a v7 would publish visit and
+  registration dates. Collections then page by `(created_at, public_id)`.
 - **claim statuses:** `submitted → accepted → paid | denied`, plus `draft` (Ch 15 rows).
 - **units:** on line items.
 - **encounter link:** `claims.encounter_id`.

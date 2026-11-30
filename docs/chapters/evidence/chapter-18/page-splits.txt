@@ -1,0 +1,18 @@
+Ch 18 Ex 3: page splits, 5,000,000 rows per table in batches of 100,000 (shared_buffers 128MB, max_wal_size 1GB)
+
+  generator alone, 1,000,000 keys: gen_random_uuid() 482 ms, uuidv7_lab() 986 ms, uuidv7_mono_lab() 2659 ms
+
+  bigserial  done in 4.2 s; keys ascending in insert order: 100% of adjacent pairs
+  uuidv7     done in 5.9 s; keys ascending in insert order: 50.06% of adjacent pairs
+  uuidv7mono done in 5.2 s; keys ascending in insert order: 100% of adjacent pairs
+  uuidv4     done in 15 s; keys ascending in insert order: 50.01% of adjacent pairs
+
+  key         rows/s   first 10%   last 10%   WAL MB  ckpts  table MB │ PK MB  levels  leaf pages  leaf density  leaf frag │ after REINDEX: MB  leaf pages  density │ newest ~10k rows: leaf pages
+  bigserial  1195576    1178549   1144033      844      1       395 │ 107.1       3       13662         90.1%       0.0% │             107.1       13662    90.1% │     29 (of 10079 rows)
+  uuidv7      846890     834759    744447      976      1       436 │ 192.1       3       24471         70.6%      34.7% │             150.4       19158    90.0% │     52 (of 10016 rows)
+  uuidv7mono  964496     989258    800135      926      1       436 │ 150.4       3       19157         90.0%       0.0% │             150.4       19158    90.0% │     39 (of 10016 rows)
+  uuidv4      334285     486001    203366     1197      2       436 │ 190.4       3       24252         71.2%      49.7% │             150.4       19158    90.0% │   8163 (of 10016 rows)
+
+  v4 vs uuidv7 (same 16-byte key; only the order differs): PK 0.99× the size, 1.23× the WAL, insert rate last 10% 203366 vs 744447 rows/s, 157× the leaf pages for the newest rows; REINDEX shrinks uuidv7 1.28×, v4 1.27×
+
+  v4 vs uuidv7mono (same 16-byte key; only the order differs): PK 1.27× the size, 1.29× the WAL, insert rate last 10% 203366 vs 800135 rows/s, 209× the leaf pages for the newest rows; REINDEX shrinks uuidv7mono 1.00×, v4 1.27×

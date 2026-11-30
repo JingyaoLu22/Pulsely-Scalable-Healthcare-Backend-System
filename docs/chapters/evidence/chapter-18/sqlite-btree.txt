@@ -1,0 +1,39 @@
+Ch 18 Ex 4: a B-tree on disk (SQLite 3.54.1 via better-sqlite3; 100,000 synthetic rows per table)
+
+PRAGMA page_size = 1024: file 21,089,280 bytes = 20595 pages × 1024; dbstat agrees on 20595/20595 pages
+  table observations                         root page     2  depth 3  pages per level [1, 49, 4967]  leaf cells 100000  interior fan-out 100.3  leaf fill 97.4%  all leaves same depth: true
+  index observations_code_time               root page     3  depth 4  pages per level [1, 10, 196, 4265]  leaf cells 95736  interior fan-out 21.6  leaf fill 88.4%  all leaves same depth: true
+  table keyed_sequential                     root page     4  depth 3  pages per level [1, 27, 2731]  leaf cells 100000  interior fan-out 98.5  leaf fill 99.1%  all leaves same depth: true
+  index sqlite_autoindex_keyed_sequential_1  root page     5  depth 4  pages per level [1, 3, 86, 2730]  leaf cells 97271  interior fan-out 31.3  leaf fill 86.6%  all leaves same depth: true
+  table keyed_random                         root page     6  depth 3  pages per level [1, 27, 2731]  leaf cells 100000  interior fan-out 98.5  leaf fill 99.1%  all leaves same depth: true
+  index sqlite_autoindex_keyed_random_1      root page     7  depth 4  pages per level [1, 3, 84, 2679]  leaf cells 97322  interior fan-out 31.4  leaf fill 88.3%  all leaves same depth: true
+
+PRAGMA page_size = 4096: file 20,619,264 bytes = 5034 pages × 4096; dbstat agrees on 5034/5034 pages
+  table observations                         root page     2  depth 3  pages per level [1, 3, 1213]  leaf cells 100000  interior fan-out 304  leaf fill 99.1%  all leaves same depth: true
+  index observations_code_time               root page     3  depth 3  pages per level [1, 13, 1084]  leaf cells 98917  interior fan-out 78.4  leaf fill 89.2%  all leaves same depth: true
+  table keyed_sequential                     root page     4  depth 3  pages per level [1, 2, 674]  leaf cells 100000  interior fan-out 225.3  leaf fill 99.8%  all leaves same depth: true
+  index sqlite_autoindex_keyed_sequential_1  root page     5  depth 3  pages per level [1, 6, 685]  leaf cells 99316  interior fan-out 98.7  leaf fill 87.5%  all leaves same depth: true
+  table keyed_random                         root page     6  depth 3  pages per level [1, 2, 674]  leaf cells 100000  interior fan-out 225.3  leaf fill 99.8%  all leaves same depth: true
+  index sqlite_autoindex_keyed_random_1      root page     7  depth 3  pages per level [1, 5, 666]  leaf cells 99335  interior fan-out 111.8  leaf fill 90%  all leaves same depth: true
+  the newest 1,000 entries of sqlite_autoindex_keyed_sequential_1 live on 8 of its 692 pages
+  the newest 1,000 entries of sqlite_autoindex_keyed_random_1 live on 510 of its 672 pages
+
+  page 8: leaf-table, 86 cells, page size 4096
+    header @0: type byte, first freeblock 0, cell count 86, cell content starts @206, fragmented bytes 0
+    slot array @8..180: [4051, 4006, 3961, 3916, 3871, 3826, …, 298, 252, 206]
+    free gap: 26 bytes between the slot array's end (@180) and the first cell (@206)
+    slot 0 (smallest key) → offset 4051: rowid 1 [null,"8867-4",86.2,"2026-01-01T00:00:00.000Z"]
+    slot 85 (largest key) → offset 206: rowid 86 [null,"59408-5",78.6,"2026-01-01T07:26:45.599Z"]
+    (key order runs through the slots; the bytes were placed from the page's end inward as rows arrived)
+
+  lookup rowid 77777 in the table b-tree: pages 2 → 3849 → 3896 (3 page reads), row from the raw bytes [null,"59408-5",61.7,"2026-10-11T21:10:39.360Z"]; SQLite says {"id":77777,"loinc_code":"59408-5","value":61.7,"observed_at":"2026-10-11T21:10:39.360Z"}
+  lookup (loinc_code, observed_at) = (4548-4, 2026-07-05T01:03:25.920Z) through the index: pages 3 → 441 → 10 → entry ["4548-4","2026-07-05T01:03:25.920Z",50698] → rowid 50698 → table pages 2 → 1962 → 2528: 3 + 3 page reads (the bookmark lookup); SQLite says rowid 50698
+
+PRAGMA page_size = 65536: file 20,971,520 bytes = 320 pages × 65536; dbstat agrees on 320/320 pages
+  table observations                         root page     2  depth 2  pages per level [1, 76]  leaf cells 100000  interior fan-out 76  leaf fill 98.7%  all leaves same depth: true
+  index observations_code_time               root page     3  depth 2  pages per level [1, 69]  leaf cells 99932  interior fan-out 69  leaf fill 88.3%  all leaves same depth: true
+  table keyed_sequential                     root page     4  depth 2  pages per level [1, 42]  leaf cells 100000  interior fan-out 42  leaf fill 99.9%  all leaves same depth: true
+  index sqlite_autoindex_keyed_sequential_1  root page     5  depth 2  pages per level [1, 43]  leaf cells 99958  interior fan-out 43  leaf fill 87.5%  all leaves same depth: true
+  table keyed_random                         root page     6  depth 2  pages per level [1, 42]  leaf cells 100000  interior fan-out 42  leaf fill 99.9%  all leaves same depth: true
+  index sqlite_autoindex_keyed_random_1      root page     7  depth 2  pages per level [1, 41]  leaf cells 99960  interior fan-out 41  leaf fill 91.8%  all leaves same depth: true
+

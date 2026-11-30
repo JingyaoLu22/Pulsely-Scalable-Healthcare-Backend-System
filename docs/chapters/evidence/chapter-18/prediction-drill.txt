@@ -1,0 +1,127 @@
+Ch 18 Ex 1: the prediction drill (synthetic load in 38.9 s)
+
+  claims                  500000 rows    5812 pages  45.4 MB
+  encounter_diagnoses    1860457 rows   12080 pages  94.4 MB
+  encounters             1000000 rows   20001 pages  156.3 MB
+  patients                200000 rows    3077 pages  24.0 MB
+  providers                  400 rows       6 pages  0.0 MB
+
+  diagnoses: I10 28.4%, E11.9 14.6%, E78.5 13.2%, Z00.00 12.3%, J45.909 10.9%, R51.9 10.0%, Z79.4 9.6%, N18.30 1.1%
+  parameters: mrn MRN-004243, provider 201, typical patient 2 (3 claims), heavy patient 1
+
+  Pulsely's own keys after the load (monotonic BIGINT PK vs random UUIDv4 public_id):
+    patients_pkey                 4.3 MB     547 leaf pages  leaf density 90.0%  fragmentation 0.0%
+    patients_public_id_key        8.3 MB    1053 leaf pages  leaf density 65.6%  fragmentation 50.0%
+    encounters_pkey              21.4 MB    2733 leaf pages  leaf density 90.1%  fragmentation 0.0%
+    encounters_public_id_key     37.7 MB    4799 leaf pages  leaf density 72.0%  fragmentation 50.1%
+    claims_pkey                  10.7 MB    1367 leaf pages  leaf density 90.0%  fragmentation 0.0%
+    claims_public_id_key         18.6 MB    2370 leaf pages  leaf density 72.9%  fragmentation 49.6%
+
+  patients indexes (from the migrations):
+    CREATE UNIQUE INDEX patients_api_id_key ON ch18_drill.patients USING btree (api_id)
+    CREATE INDEX patients_live_name_idx ON ch18_drill.patients USING btree (full_name) WHERE (deleted_at IS NULL)
+    CREATE UNIQUE INDEX patients_mrn_key ON ch18_drill.patients USING btree (mrn)
+    CREATE UNIQUE INDEX patients_pkey ON ch18_drill.patients USING btree (id)
+    CREATE UNIQUE INDEX patients_public_id_key ON ch18_drill.patients USING btree (public_id)
+
+  hot path / variant → scans, rows, pages (warm second run)
+
+  P1 patient by MRN
+    mrn = $1 (UNIQUE's index)                        pages       4 (hit 4, read 0)  rows      1      0.01 ms
+        -> Index Scan using patients_mrn_key on patients  [cond (mrn = 'MRN-004243'::text); rows 1; buffers hit=4 read=0]
+    lower(mrn) = lower($1) (non-sargable)            pages    3077 (hit 3077, read 0)  rows      1     18.63 ms
+        -> Gather  [rows 1; buffers hit=3077 read=0]
+          -> Seq Scan on patients  [filter (lower(mrn) = 'mrn-004243'::text) (removed 66666); rows 0 × 3 loops; buffers hit=3077 read=0]
+  P2 notes by provider
+    existing (provider_id, scheduled_for)            pages    2395 (hit 1610, read 785)  rows     20      4.88 ms
+        -> Limit  [rows 20; buffers hit=1610 read=785]
+          -> Sort  [rows 20; buffers hit=1610 read=785]
+            -> Bitmap Heap Scan on encounters  [filter (signed_at IS NOT NULL) (removed 627); rows 1921; buffers hit=1610 read=785]
+              -> Bitmap Index Scan using encounters_provider_schedule_idx  [cond (provider_id = '201'::bigint); rows 2548; buffers hit=0 read=13]
+    + (provider_id, signed_at DESC)                  pages      22 (hit 22, read 0)  rows     20      0.02 ms
+        -> Limit  [rows 20; buffers hit=22 read=0]
+          -> Index Scan using encounters_provider_signed_idx on encounters  [cond ((provider_id = '201'::bigint) AND (signed_at IS NOT NULL)); rows 20; buffers hit=22 read=0]
+  P3 dx N18.30 + month
+    existing junction (icd10_code)                   pages   29895 (hit 12180, read 17715)  rows    497     35.67 ms
+        -> Gather  [rows 497; buffers hit=12180 read=17715]
+          -> Hash Join  [rows 166 × 3 loops; buffers hit=12180 read=17715]
+            -> Seq Scan on encounters  [filter ((scheduled_for >= '2025-06-01 00:00:00+00'::timestamp with time zone) AND (scheduled_for < '2025-07-01 00:00:00+00'::timestamp with time zone)) (removed 324201); rows 9132 × 3 loops; buffers hit=2286 read=17715]
+            -> Hash  [rows 6634 × 3 loops; buffers hit=9792 read=0]
+              -> Bitmap Heap Scan on encounter_diagnoses  [rows 6634 × 3 loops; buffers hit=9792 read=0]
+                -> Bitmap Index Scan using encounter_diagnoses_icd10_code_idx  [cond (icd10_code = 'N18.30'::text); rows 19901; buffers hit=18 read=0]
+  P3 dx I10 + month
+    existing junction (icd10_code)                   pages  102197 (hit 84674, read 17523)  rows  14549     36.77 ms
+        -> Gather  [rows 14549; buffers hit=84674 read=17523]
+          -> Nested Loop  [rows 4850 × 3 loops; buffers hit=84674 read=17523]
+            -> Seq Scan on encounters  [filter ((scheduled_for >= '2025-06-01 00:00:00+00'::timestamp with time zone) AND (scheduled_for < '2025-07-01 00:00:00+00'::timestamp with time zone)) (removed 324201); rows 9132 × 3 loops; buffers hit=2478 read=17523]
+            -> Index Only Scan using encounter_diagnoses_pkey on encounter_diagnoses  [cond ((encounter_id = e.id) AND (icd10_code = 'I10'::text)); rows 1 × 27397 loops; buffers hit=82196 read=0]
+  P3 dx N18.30 + month
+    + encounters (scheduled_for)                     pages   10418 (hit 10418, read 0)  rows    497     13.04 ms
+        -> Hash Join  [rows 497; buffers hit=10418 read=0]
+          -> Bitmap Heap Scan on encounter_diagnoses  [rows 19901; buffers hit=9792 read=0]
+            -> Bitmap Index Scan using encounter_diagnoses_icd10_code_idx  [cond (icd10_code = 'N18.30'::text); rows 19901; buffers hit=18 read=0]
+          -> Hash  [rows 27397; buffers hit=626 read=0]
+            -> Index Scan using encounters_scheduled_for_idx on encounters  [cond ((scheduled_for >= '2025-06-01 00:00:00+00'::timestamp with time zone) AND (scheduled_for < '2025-07-01 00:00:00+00'::timestamp with time zone)); rows 27397; buffers hit=626 read=0]
+  P3 dx I10 + month
+    + encounters (scheduled_for)                     pages   13224 (hit 13224, read 0)  rows  14549     43.27 ms
+        -> Gather  [rows 14549; buffers hit=13224 read=0]
+          -> Hash Join  [rows 4850 × 3 loops; buffers hit=13224 read=0]
+            -> Bitmap Heap Scan on encounter_diagnoses  [rows 176336 × 3 loops; buffers hit=12496 read=0]
+              -> Bitmap Index Scan using encounter_diagnoses_icd10_code_idx  [cond (icd10_code = 'I10'::text); rows 529008; buffers hit=416 read=0]
+            -> Hash  [rows 9132 × 3 loops; buffers hit=626 read=0]
+              -> Index Scan using encounters_scheduled_for_idx on encounters  [cond ((scheduled_for >= '2025-06-01 00:00:00+00'::timestamp with time zone) AND (scheduled_for < '2025-07-01 00:00:00+00'::timestamp with time zone)); rows 27397; buffers hit=626 read=0]
+  P3 dx N18.30 + month
+    denormalized date + (icd10_code, encounter_at)   pages     289 (hit 289, read 0)  rows    497      0.18 ms
+        -> Bitmap Heap Scan on encounter_diagnoses  [rows 497; buffers hit=289 read=0]
+          -> Bitmap Index Scan using encounter_diagnoses_code_at_idx  [cond ((icd10_code = 'N18.30'::text) AND (encounter_at >= '2025-06-01 00:00:00+00'::timestamp with time zone) AND (encounter_at < '2025-07-01 00:00:00+00'::timestamp with time zone)); rows 497; buffers hit=5 read=0]
+  P3 dx I10 + month
+    denormalized date + (icd10_code, encounter_at)   pages     448 (hit 448, read 0)  rows  14549      1.93 ms
+        -> Bitmap Heap Scan on encounter_diagnoses  [rows 14549; buffers hit=448 read=0]
+          -> Bitmap Index Scan using encounter_diagnoses_code_at_idx  [cond ((icd10_code = 'I10'::text) AND (encounter_at >= '2025-06-01 00:00:00+00'::timestamp with time zone) AND (encounter_at < '2025-07-01 00:00:00+00'::timestamp with time zone)); rows 14549; buffers hit=59 read=0]
+  P4 claims, typical patient
+    existing (patient_id)                            pages       6 (hit 6, read 0)  rows      3      0.01 ms
+        -> Limit  [rows 3; buffers hit=6 read=0]
+          -> Sort  [rows 3; buffers hit=6 read=0]
+            -> Bitmap Heap Scan on claims  [rows 3; buffers hit=6 read=0]
+              -> Bitmap Index Scan using claims_patient_id_idx  [cond (patient_id = '2'::bigint); rows 3; buffers hit=3 read=0]
+  P4 claims, heavy patient
+    existing (patient_id)                            pages     403 (hit 403, read 0)  rows     20      0.22 ms
+        -> Limit  [rows 20; buffers hit=403 read=0]
+          -> Sort  [rows 20; buffers hit=403 read=0]
+            -> Bitmap Heap Scan on claims  [rows 400; buffers hit=403 read=0]
+              -> Bitmap Index Scan using claims_patient_id_idx  [cond (patient_id = '1'::bigint); rows 400; buffers hit=3 read=0]
+  P4 claims, typical patient
+    + (patient_id, submitted_at DESC)                pages       6 (hit 6, read 0)  rows      3      0.02 ms
+        -> Limit  [rows 3; buffers hit=6 read=0]
+          -> Sort  [rows 3; buffers hit=6 read=0]
+            -> Bitmap Heap Scan on claims  [rows 3; buffers hit=6 read=0]
+              -> Bitmap Index Scan using claims_patient_submitted_idx  [cond (patient_id = '2'::bigint); rows 3; buffers hit=3 read=0]
+  P4 claims, heavy patient
+    + (patient_id, submitted_at DESC)                pages      23 (hit 23, read 0)  rows     20      0.01 ms
+        -> Limit  [rows 20; buffers hit=23 read=0]
+          -> Index Scan using claims_patient_submitted_idx on claims  [cond (patient_id = '1'::bigint); rows 20; buffers hit=23 read=0]
+  P5 status = 'active' (95%)
+    no index                                         pages    3077 (hit 3077, read 0)  rows 190004     19.54 ms
+        -> Seq Scan on patients  [filter (status = 'active'::text) (removed 9996); rows 190004; buffers hit=3077 read=0]
+    + (status): planner’s choice                     pages    3077 (hit 3077, read 0)  rows 190004     19.57 ms
+        -> Seq Scan on patients  [filter (status = 'active'::text) (removed 9996); rows 190004; buffers hit=3077 read=0]
+    forced: enable_seqscan off                       pages    3238 (hit 3238, read 0)  rows 190004        17 ms
+        -> Bitmap Heap Scan on patients  [rows 190004; buffers hit=3238 read=0]
+          -> Bitmap Index Scan using patients_status_idx  [cond (status = 'active'::text); rows 190004; buffers hit=161 read=0]
+    forced: seqscan + bitmapscan off                 pages    3238 (hit 3238, read 0)  rows 190004     16.71 ms
+        -> Index Scan using patients_status_idx on patients  [cond (status = 'active'::text); rows 190004; buffers hit=3238 read=0]
+  P5 status = 'deceased' (2%)
+    + (status): planner’s choice                     pages    2259 (hit 2259, read 0)  rows   4026      0.77 ms
+        -> Index Scan using patients_status_idx on patients  [cond (status = 'deceased'::text); rows 4026; buffers hit=2259 read=0]
+  P5b date_of_birth range (~98%)
+    + (date_of_birth): planner’s choice              pages    3077 (hit 3077, read 0)  rows 197091     16.93 ms
+        -> Seq Scan on patients  [filter (date_of_birth >= '1941-01-01'::date) (removed 2909); rows 197091; buffers hit=3077 read=0]
+    forced: enable_seqscan off                       pages    3317 (hit 3317, read 0)  rows 197091     20.24 ms
+        -> Bitmap Heap Scan on patients  [rows 197091; buffers hit=3317 read=0]
+          -> Bitmap Index Scan using patients_dob_idx  [cond (date_of_birth >= '1941-01-01'::date); rows 197091; buffers hit=240 read=0]
+    forced: seqscan + bitmapscan off                 pages  197071 (hit 197071, read 0)  rows 197091      53.7 ms
+        -> Index Scan using patients_dob_idx on patients  [cond (date_of_birth >= '1941-01-01'::date); rows 197091; buffers hit=197071 read=0]
+
+  P2 correctness: "newest 20" WITHOUT signed_at IS NOT NULL returns 20 unsigned encounters (DESC = NULLS FIRST); with it: 0
+  redundant-index check, migrated schema (0001–0008): none
+  redundant-index check, after the drill’s indexes: claims_patient_id_idx ⊂ claims_patient_submitted_idx, encounter_diagnoses_icd10_code_idx ⊂ encounter_diagnoses_code_at_idx

@@ -25,6 +25,12 @@
 | 14 | "Who viewed this patient's chart?" (compliance) | `patient_id`, period | ~100s | rare | 2 s | strong | `chart_access_audit (patient_id, accessed_at)` per partition |
 | 15 | Provider's unacknowledged alerts | `provider_id` | ~20 | high | 50 ms | strong | `alerts` partial index `WHERE acknowledged_at IS NULL` |
 | 16 | Note history: edits, amendments, co-signs of an encounter | `encounter_id` | ~5 | rare | 500 ms | strong | `encounter_note_audit (encounter_id, changed_at)` |
+| 17 | A clinician's signed notes, newest first (Ch 18 drill P2) | `provider_id` | 20 | high | 50 ms | strong | **predicted** `(provider_id, signed_at DESC)`; today `(provider_id, scheduled_for)` + a sort (`INDEX_PREDICTIONS.md`; adopted in Ch 19) |
+| 18 | Encounters with a diagnosis in a date window (Ch 18 drill P3; extends #6) | `icd10_code`, period | ~500–15k | medium | 200 ms | strong | code and date are in two tables: **predicted** a denormalized `encounter_at` on the junction + `(icd10_code, encounter_at)`; decided in Ch 19 |
+
+Index needs for these patterns were **predicted before any index was built** in
+`INDEX_PREDICTIONS.md` (Ch 18) and checked against `EXPLAIN (ANALYZE, BUFFERS)`;
+Ch 19 turns the confirmed predictions into migrations.
 
 ## The two denormalizations this inventory justifies
 

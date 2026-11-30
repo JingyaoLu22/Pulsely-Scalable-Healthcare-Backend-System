@@ -6,6 +6,7 @@
 - **Guarded by:** `tests/db/ch16-model.test.ts`, `tests/db/ch15-relational.test.ts` (legacy writers and readers on the full schema)
 - **Evidence:** `docs/chapters/evidence/chapter-16/` (`god-table.txt`, `time-modeling.txt`, `denormalization.txt`)
 - **Amended by:** [ADR-017](ADR-017-isolation-and-concurrency-control-for-bookings.md) (Ch 17): the schedule below changed. Ch 17 moved SCHEDULING (slots + appointments, `PULSELY_SCHEDULING_STORE=postgres`); patients and encounters move in Ch 19.
+- **See also:** [ADR-018](ADR-018-identifier-keys-and-their-b-tree-cost.md) (Ch 18): the key types measured. Public ids stay UUIDv4, and the API's v7 ids are replaced at each move.
 
 ## Context
 

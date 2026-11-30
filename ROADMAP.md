@@ -118,10 +118,12 @@ distributed (V) → secured and operable (VI) → shipped (VII) → capstone (VI
 ### Ch 18: How Databases Store Bytes
 - **Book:** index prediction drill; selectivity with EXPLAIN on 5M observations; UUIDv4 vs bigserial page splits; inspect a SQLite B-tree on disk.
 - **New tech:** better-sqlite3 (inspection only).
+- **Decided:** predictions written first (`db/schema/pulsely/INDEX_PREDICTIONS.md`), checked in throwaway lab schemas, no migration (adoption is Ch 19's ADR); "login by email" mapped to the MRN lookup (staff credentials arrive in Ch 32); the diagnosis + date composite needs a denormalized date (code and date live in two tables); page splits measured on bigserial, UUIDv4 and two UUIDv7 generators (the bare one bloats); **ADR-018**: BIGINT identity PKs, UUIDv4 public ids for patient-linked entities (a v7 would publish visit/registration dates), any time-ordered id must be monotonic.
 
 ### Ch 19: PostgreSQL Deep Dive
 - **Book:** pg_stat_statements → EXPLAIN → ESR composite, GIN, partial indexes (ADR "Index choices from EXPLAIN"); PgBouncer transaction mode (ADR pool sizing); expand/contract retype `observations.value`; CREATE STATISTICS misestimate fix.
 - **Carried in (Ch 17, ADR-016/017):** move patients (all reads) and encounters to Postgres behind their ports, with index choices from EXPLAIN; lock/MVCC monitoring (`pg_locks`, `pg_stat_activity`, bloat).
+- **Carried in (Ch 18, `INDEX_PREDICTIONS.md`):** adopt the confirmed predictions as migrations: `encounters (provider_id, signed_at DESC)`; `claims (patient_id, submitted_at DESC)` replacing `claims_patient_id_idx`; decide P3 (denormalized `encounter_at` + `(icd10_code, encounter_at)` vs `encounters (scheduled_for)`); MRN normalization or an expression index; a partial index for rare patient statuses; the planner's bitmap choice at 40% (cost settings); bloat baselines that expect ~70% density on `*_public_id_key` (ADR-018). The encounters adapter mints UUIDv4 public ids (replacing Ch 10's v7) and pages by `(created_at, public_id)` (ADR-018).
 - **New tech:** PgBouncer.
 
 ### Ch 20: NoSQL Thinking & MongoDB

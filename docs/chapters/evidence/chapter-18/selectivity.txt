@@ -1,0 +1,85 @@
+Ch 18 Ex 2: watch selectivity decide (5,000,000 synthetic observations; shared_buffers = 128MB = 16384 pages)
+
+  bulk load: 10 s for the rows; 4 s to rebuild the index, re-validate both FKs, recompute observation_count; count drift after: 0
+  codes: 8867-4 40.00% (2,000,041), 59408-5 29.95% (1,497,529), 8462-4 12.03% (601,271), 8480-6 12.02% (600,868), 8310-5 5.91% (295,251), 4548-4 0.10% (5,040)
+  table observations                   46558 pages  363.7 MB
+  index observations_encounter_id_idx    4342 pages  33.9 MB
+  index observations_pkey              13712 pages  107.1 MB
+
+  A. no index
+    code = 8867-4 (40%)                                                    1st                  pages   46558 (hit   5592, read  40966)  rows  2000041    273.18 ms
+    code = 8867-4 (40%)                                                    2nd                  pages   46558 (hit   5624, read  40934)  rows  2000041    272.54 ms
+        -> Seq Scan on observations  [filter (loinc_code = '8867-4'::text) (removed 2999959); rows 2000041; buffers hit=5624 read=40934]
+    code = 4548-4 (0.1%)                                                   1st                  pages   46558 (hit   5656, read  40902)  rows     5040     73.05 ms
+    code = 4548-4 (0.1%)                                                   2nd                  pages   46558 (hit   5752, read  40806)  rows     5040     72.84 ms
+        -> Gather  [rows 5040; buffers hit=5752 read=40806]
+          -> Seq Scan on observations  [filter (loinc_code = '4548-4'::text) (removed 1664987); rows 1680 × 3 loops; buffers hit=5752 read=40806]
+
+  B. + (loinc_code)
+    code = 4548-4 (0.1%)                                                   1st                  pages    4754 (hit    640, read   4114)  rows     5040     15.18 ms
+    code = 4548-4 (0.1%)                                                   2nd                  pages    4754 (hit   4754, read      0)  rows     5040      2.92 ms
+        -> Bitmap Heap Scan on observations  [rows 5040; buffers hit=4754 read=0]
+          -> Bitmap Index Scan using observations_code_idx  [cond (loinc_code = '4548-4'::text); rows 5040; buffers hit=7 read=0]
+    code = 8867-4 (40%)                                                    1st                  pages   48244 (hit    875, read  47369)  rows  2000041    331.63 ms
+    code = 8867-4 (40%)                                                    2nd                  pages   48244 (hit      0, read  48244)  rows  2000041    341.33 ms
+        -> Bitmap Heap Scan on observations  [rows 2000041; buffers hit=0 read=48244]
+          -> Bitmap Index Scan using observations_code_idx  [cond (loinc_code = '8867-4'::text); rows 2000041; buffers hit=0 read=1686]
+    code = 8867-4 (40%)                                                    forced, bitmap off   pages   46558 (hit  16319, read  30239)  rows  2000041    289.06 ms
+        -> Seq Scan on observations  [filter (loinc_code = '8867-4'::text) (removed 2999959); rows 2000041; buffers hit=16319 read=30239]
+    code = 8867-4 (40%)                                                    forced, bitmap+seq off pages   48244 (hit      0, read  48244)  rows  2000041    273.15 ms
+        -> Index Scan using observations_code_idx on observations  [cond (loinc_code = '8867-4'::text); rows 2000041; buffers hit=0 read=48244]
+
+  C. equality + range, (loinc_code) only
+    code = 8867-4 AND observed_at ≥ last 7 days                            1st                  pages   46558 (hit  15639, read  30919)  rows    38342     74.92 ms
+    code = 8867-4 AND observed_at ≥ last 7 days                            2nd                  pages   46558 (hit  15664, read  30894)  rows    38342     77.49 ms
+        -> Gather  [rows 38342; buffers hit=15664 read=30894]
+          -> Seq Scan on observations  [filter ((observed_at >= '2026-12-25 00:00:00+00'::timestamp with time zone) AND (loinc_code = '8867-4'::text)) (removed 1653886); rows 12781 × 3 loops; buffers hit=15664 read=30894]
+    code = 8867-4 AND observed_at ≥ last 7 days                            forced, seqscan off  pages   48244 (hit      0, read  48244)  rows    38342    126.12 ms
+        -> Gather  [rows 38342; buffers hit=0 read=48244]
+          -> Bitmap Heap Scan on observations  [filter (observed_at >= '2026-12-25 00:00:00+00'::timestamp with time zone) (removed 653900); rows 12781 × 3 loops; buffers hit=0 read=48244]
+            -> Bitmap Index Scan using observations_code_idx  [cond (loinc_code = '8867-4'::text); rows 2000041; buffers hit=0 read=1686]
+
+  D. + (loinc_code, observed_at)
+    code = 8867-4 AND observed_at ≥ last 7 days                            1st                  pages    1044 (hit    894, read    150)  rows    38342      4.75 ms
+    code = 8867-4 AND observed_at ≥ last 7 days                            2nd                  pages    1044 (hit   1044, read      0)  rows    38342      4.25 ms
+        -> Bitmap Heap Scan on observations  [rows 38342; buffers hit=1044 read=0]
+          -> Bitmap Index Scan using observations_code_time_idx  [cond ((loinc_code = '8867-4'::text) AND (observed_at >= '2026-12-25 00:00:00+00'::timestamp with time zone)); rows 38342; buffers hit=150 read=0]
+    observed_at ≥ last 7 days ONLY (not the leading column)                1st                  pages   46558 (hit  16031, read  30527)  rows    95891     83.14 ms
+    observed_at ≥ last 7 days ONLY (not the leading column)                2nd                  pages   46558 (hit  16035, read  30523)  rows    95891     74.24 ms
+        -> Gather  [rows 95891; buffers hit=16035 read=30523]
+          -> Seq Scan on observations  [filter (observed_at >= '2026-12-25 00:00:00+00'::timestamp with time zone) (removed 1634703); rows 31964 × 3 loops; buffers hit=16035 read=30523]
+    code = 8867-4 AND observed_at::date = 2026-12-31 (non-sargable)        1st                  pages   48244 (hit      0, read  48244)  rows     5459    157.97 ms
+    code = 8867-4 AND observed_at::date = 2026-12-31 (non-sargable)        2nd                  pages   48244 (hit      0, read  48244)  rows     5459    137.01 ms
+        -> Gather  [rows 5459; buffers hit=0 read=48244]
+          -> Bitmap Heap Scan on observations  [filter ((observed_at)::date = '2026-12-31'::date) (removed 664861); rows 1820 × 3 loops; buffers hit=0 read=48244]
+            -> Bitmap Index Scan using observations_code_idx  [cond (loinc_code = '8867-4'::text); rows 2000041; buffers hit=0 read=1686]
+    code = 8867-4 AND observed_at in [2026-12-31, +1 day) (sargable)       1st                  pages     156 (hit    132, read     24)  rows     5459      0.88 ms
+    code = 8867-4 AND observed_at in [2026-12-31, +1 day) (sargable)       2nd                  pages     153 (hit    153, read      0)  rows     5459      0.77 ms
+        -> Bitmap Heap Scan on observations  [rows 5459; buffers hit=153 read=0]
+          -> Bitmap Index Scan using observations_code_time_idx  [cond ((loinc_code = '8867-4'::text) AND (observed_at >= '2026-12-31'::date) AND (observed_at < '2027-01-01'::date)); rows 5459; buffers hit=24 read=0]
+
+  E. (loinc_code) dropped, composite only
+    code = 4548-4 (0.1%)                                                   1st                  pages    4769 (hit   1333, read   3436)  rows     5040     12.48 ms
+    code = 4548-4 (0.1%)                                                   2nd                  pages    4769 (hit   4769, read      0)  rows     5040      2.65 ms
+        -> Bitmap Heap Scan on observations  [rows 5040; buffers hit=4769 read=0]
+          -> Bitmap Index Scan using observations_code_time_idx  [cond (loinc_code = '4548-4'::text); rows 5040; buffers hit=22 read=0]
+
+  index sizes after the sequence:
+    observations_code_idx           4232 pages  33.1 MB  (dropped in E: a prefix of the composite)
+    observations                   46558 pages  363.7 MB
+    observations_code_time_idx     19255 pages  150.4 MB
+    observations_encounter_id_idx    4342 pages  33.9 MB
+    observations_pkey              13712 pages  107.1 MB
+
+  F. the billing report vs the charting working set (the HbA1c lookup)
+    working set, warm:                                   pages 4769 (hit 4769, read 0) 2.06 ms
+    report 1: full-table GROUP BY (Seq Scan):            pages 46576 (hit 16109, read 30467) 265.04 ms
+    working set after report 1:                          pages 4769 (hit 4769, read 0) 3.37 ms
+    report 2: 6 months of heart rate via the index:      pages 30968 (hit 6396, read 24572) 86.14 ms
+    working set after report 2:                          pages 4769 (hit 4519, read 250) 3.72 ms
+
+  G. write tax: the same 500,000-row INSERT, by number of secondary indexes (+ the PK); median of 3 runs [min–max]; WAL from EXPLAIN (WAL) for the statement
+     0 secondary      793 ms [788–812]    630517 rows/s   WAL   82 MB   indexes   11 MB   table 36 MB
+     1 secondary     1224 ms [1209–1275]    408497 rows/s   WAL  117 MB   indexes   18 MB   table 36 MB
+     3 secondary     1998 ms [1958–2015]    250250 rows/s   WAL  185 MB   indexes   45 MB   table 36 MB
+     6 secondary     4179 ms [4109–4188]    119646 rows/s   WAL  307 MB   indexes  101 MB   table 36 MB
